@@ -30,6 +30,7 @@ def test_a_good_change_set_keeps_what_was_written():
     [
         ([], "must be an object"),
         ({**submission(create("a:1")), "state": "applied"}, "state"),
+        (submission(create("a:1", name=["\ud800"])), "Unicode"),
         ({"schema": "1", "changes": [create("a:1")]}, "reason"),
         (submission(create("a:1"), reason="  "), "reason"),
         ({"reason": "r", "changes": [create("a:1")]}, "schema"),

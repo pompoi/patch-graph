@@ -1,0 +1,122 @@
+"""Thousands of random writes, checked without using the door's own rules."""
+
+import random
+from collections import Counter
+
+import pytest
+
+from helpers import create, edit, link, retire, submission
+from patchgraph.door import Door
+from patchgraph.records import Refused
+
+PEOPLE = ["person:ana", "person:bo", "person:cy"]
+WRITERS = [*PEOPLE, "agent:claude"]
+STEPS = 400
+
+
+class Writer:
+    """Sends mostly sensible change sets, and sometimes stale or wrong ones."""
+
+    def __init__(self, seed):
+        self.random, self.count = random.Random(seed), 0
+
+    def new_id(self, prefix):
+        self.count += 1
+        return f"{prefix}:{self.count}"
+
+    def change(self, objects):
+        pick, live = self.random, [o for o in objects.values() if not o.retired]
+        things, links = [o for o in live if not o.is_link], [o for o in live if o.is_link]
+        way = pick.random()
+        if len(things) < 4 or way < 0.08:
+            return create(self.new_id("m"), name=pick.randint(0, 3), owner=pick.choice([None, *PEOPLE]))
+        this = pick.choice(things)
+        base = this.version if pick.random() < 0.9 else max(1, this.version - 1)
+        if way < 0.2:
+            return link(self.new_id("l"), this.id, pick.choice([*[t.id for t in things], "type:hub"]))
+        if way < 0.25 and links:
+            old = pick.choice(links)
+            return retire(old.id, old.version)
+        if way < 0.29:
+            return retire(this.id, base, pick.choice([None, pick.choice(things).id]))
+        name, value = pick.choice(
+            [("name", pick.randint(0, 3)), ("unit", pick.choice([None, "kg", True, 1])), ("owner", pick.choice(PEOPLE))]
+            + [("status", s) for s in ("draft", "reviewed", "reviewed", "reviewed", "certified", "certified", "certified")]
+        )
+        seen = this.fields.get(name) if pick.random() < 0.95 else "stale"
+        return edit(this.id, base, {name: value}, {name: seen})
+
+
+def content(objects, id):
+    """What someone relying on a certified object relies on."""
+    this = objects[id]
+    links = {(o.id, o.to, o.version) for o in objects.values() if o.from_ == id and not o.retired}
+    return this.fields, this.retired, links
+
+
+def replay(door):
+    """Field values from the log alone, written without the package's own fold."""
+    fields, retired = {}, set()
+    for entry in door.store.entries():
+        if entry.event != "applied":
+            continue
+        for change in door.store.change_set(entry.change_set).changes:
+            fields.setdefault(change.id, {}).update(change.set)
+            if change.op == "retire":
+                retired.add(change.id)
+    clean = {i: {k: v for k, v in f.items() if v is not None and k != "status"} for i, f in fields.items()}
+    return clean, retired
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_random_writes_keep_every_promise(tmp_path, seed):
+    door, writer, tally = Door(tmp_path / "graph.db"), Writer(seed), Counter()
+    pick = writer.random
+
+    for _ in range(STEPS):
+        before, entries = door.store.load().objects, len(door.store.entries())
+        waiting = door.queue()
+        actor = pick.choice(WRITERS)
+        try:
+            if waiting and pick.random() < 0.3:
+                held = pick.choice(waiting)
+                act = pick.choice(["accept", "accept", "accept", "decline", "withdraw"])
+                if act == "accept":
+                    done = door.accept(held.change_set.id, actor)
+                elif act == "decline":
+                    done = door.decline(held.change_set.id, actor, "no")
+                else:
+                    done = door.withdraw(held.change_set.id, held.change_set.by, "never mind")
+            else:
+                changes = {c["id"]: c for c in (writer.change(before) for _ in range(pick.choice([1, 1, 1, 2, 3])))}
+                done = door.submit(submission(*changes.values()), actor, wait=pick.random() < 0.05)
+            tally[done.event] += 1
+        except Refused:
+            tally["refused"] += 1
+            assert door.store.load().objects == before and len(door.store.entries()) == entries
+            continue
+
+        after, last = door.store.load().objects, door.store.entries()[-1]
+        assert len(door.store.entries()) == entries + 1
+        if last.event != "applied":
+            assert after == before
+            continue
+        behind = {last.by, door.store.change_set(last.change_set).by}  # who said yes: the decider and the author
+        for id, old in before.items():
+            changed = content(before, id) != content(after, id)
+            if old.status == "certified":
+                assert not changed or old.owner in behind, f"{id} changed without its owner"
+                assert after[id].owner is not None
+            elif after[id].status == "certified":
+                assert old.owner in behind, f"{id} certified without its owner"
+            if old.status == "reviewed" and changed and after[id].status == "reviewed":
+                raise AssertionError(f"{id} was edited and stayed reviewed")
+            assert after[id].version - old.version in (0, 1)
+            assert not old.retired or after[id] == old
+
+    fields, retired = replay(door)
+    now = door.store.load().objects
+    assert {i: {k: v for k, v in o.fields.items() if k != "status"} for i, o in now.items()} == fields
+    assert {i for i, o in now.items() if o.retired} == retired
+    assert door.rebuild() == []
+    assert tally["applied"] > 80 and tally["refused"] > 40 and tally["proposed"] > 10 and tally["rejected"] > 2, tally

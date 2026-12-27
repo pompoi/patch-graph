@@ -80,6 +80,8 @@ def parse(submission, *, id, by, via, at):
     """Turn a submission into a ChangeSet, or refuse it with every problem found."""
     if not isinstance(submission, dict):
         raise Refused(["a submission must be an object with reason, schema and changes"])
+    if not _is_unicode(submission):
+        raise Refused(["the submission holds text that is not valid Unicode"])
 
     problems = []
     if not is_writer(by):
@@ -228,6 +230,14 @@ def _value_problem(value):
     if value is None or isinstance(value, (str, int, float)):
         return None
     return f"{type(value).__name__} is not a JSON value"
+
+
+def _is_unicode(value):
+    if isinstance(value, dict):
+        return all(_is_unicode(part) for pair in value.items() for part in pair)
+    if isinstance(value, list):
+        return all(map(_is_unicode, value))
+    return not isinstance(value, str) or not re.search("[\ud800-\udfff]", value)
 
 
 def _is_id(value):
