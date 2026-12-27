@@ -13,11 +13,11 @@ flowchart LR
   UI[Editor UI] --> Door
   AI[AI chat and MCP] --> Door
   CLI[CLI and harvesters] --> Door
-  Door[One write door] -->|change sets| Graph[(The graph, current state)]
+  Door[One write door] -->|applied changes| Graph[(The graph, current state)]
   Door -->|appends| Log[(Change log)]
-  Graph -->|change stream| Review[Review queue]
-  Graph -->|change stream| Trust[Trust checker]
-  Graph -->|change stream| Views[Views, search and apps]
+  Log -->|change stream| Review[Review queue]
+  Log -->|change stream| Trust[Trust checker]
+  Log -->|change stream| Views[Views, search and apps]
   Graph <--> Bundle[Snapshot bundle]
 ```
 
@@ -31,7 +31,7 @@ flowchart LR
 ## Read in this order
 
 1. [The method](docs/01-method.md): the components and how they map from OpenPencil
-2. [Record format](docs/02-record-format.md): change sets and changes
+2. [Record format](docs/02-record-format.md): change sets, changes and the log
 3. [Three-layer graph](docs/03-three-layer-graph.md)
 4. [Chat graph](docs/04-chat-graph.md)
 5. [Vector embeddings](docs/05-embeddings.md): an idea, not yet designed
@@ -43,7 +43,7 @@ Design only. There is no code in this repository yet.
 
 ## Whiteboards
 
-The diagrams behind these documents live as private whiteboards:
+The diagrams behind these documents live as private whiteboards. Where a board and these documents differ, the documents are right.
 
 - [How OpenPencil tracks changes](https://claude.ai/artifact/C15qFyv8o8arUBKVyQVUuB)
 - [Three-layer knowledge graph](https://claude.ai/artifact/KsVuZh9d5fkY59U5CTxxrT), including the record format

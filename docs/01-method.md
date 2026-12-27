@@ -23,7 +23,7 @@ OpenPencil keeps a design document so that an editor UI, AI agents and a CLI can
 
 ## What a knowledge graph needs that a design tool does not
 
-- **The write door is a component of its own.** It checks each change set, decides whether it applies or waits, and appends it to the log.
+- **The write door is a component of its own.** It checks each change set, decides whether it applies or waits, and appends that event to the log.
 - **Source and time on every write.** A design tool needs neither.
 - **Disagreement is kept.** In a design the last writer wins. In a knowledge base two conflicting statements both stay, each with its source.
 - **Identity has to be decided.** A design tool never asks whether two nodes are the same real-world thing. A knowledge graph does, so merging two objects is itself a recorded change.
@@ -32,6 +32,6 @@ OpenPencil keeps a design document so that an editor UI, AI agents and a CLI can
 ## Rules
 
 1. The log is append-only. Nothing in it is edited.
-2. A change set applies completely or not at all, and only if every `expect` still holds.
-3. The current graph is computed from the log.
+2. A change set applies completely or not at all, and only if it still fits the current graph. See [what the door checks](02-record-format.md#what-the-door-checks).
+3. The current graph is computed from the log, and the change stream is the log as it grows.
 4. Fields are added to the ontology, never renamed or renumbered. Every write names the ontology version it was written against.

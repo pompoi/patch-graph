@@ -19,7 +19,7 @@ The two can be combined per node.
 
 - **A listener.** Vectors are recomputed from the change stream or from snapshot bundles.
 - **Derived, not logged.** A vector is computed from the graph, so it is stored beside the node and never enters the change log.
-- **A writer that only proposes.** Suggestions such as "these two definitions look like the same thing" go through the write door as pending change sets, like any agent's.
+- **A writer that only proposes.** Suggestions such as "these two definitions look like the same thing" go through the write door as change sets that ask to wait for a person.
 
 ## A note on size
 

@@ -52,11 +52,11 @@ flowchart TB
 
 ## Trust
 
-Trust is a status plus evidence, not a vote.
+Trust is a status plus evidence, not a vote. The exact rules are in the [record format](02-record-format.md#status).
 
 - **Status**: draft, reviewed, certified. Certifying is a recorded change by whoever owns the definition.
 - **Evidence**, computed automatically: does it still point at live lower-layer objects, when was it last verified, what uses it, and for a metric, does its query still run.
-- **Decay**: when something underneath changes, the status drops to "needs re-check".
+- **Decay**: when something underneath changes, the object is flagged "needs re-check". The flag is computed, and the status stays as it was. Changes in the data layer reach the trust checker through the vault's own change stream.
 - **Conflicts**: two definitions of the same idea both stay, one certified, linked as alternatives.
 - **Agents**: their writes enter as draft with the agent as source, and anything an agent retrieves carries its status.
 
