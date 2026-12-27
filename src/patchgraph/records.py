@@ -167,7 +167,7 @@ def _change_problems(change):
     problems = []
     for key in sorted(change.keys() - CHANGE_KEYS[op], key=str):
         problems.append(f"{key!r} is not used on {op}")
-    if not _is_id(change.get("id")):
+    if not is_id(change.get("id")):
         problems.append("id must look like prefix:rest, without spaces")
 
     fields = {}
@@ -218,7 +218,7 @@ def _create_problems(change, fields):
         problems.append(f"{name.split(':')[0]}: IDs are not created through the door")
     if kind.startswith("link:"):
         for end in ("from", "to"):
-            if not _is_id(change.get(end)):
+            if not is_id(change.get(end)):
                 problems.append(f"a link needs {end}, an ID")
         for key in ("owner", "status"):
             if key in fields:
@@ -241,7 +241,7 @@ def _field_problems(where, fields):
             problems.append(f"{where} {name}: an object's {name} is fixed when it is created")
         if name in KEPT:
             problems.append(f"{where} {name}: this is kept by the door, not set by a writer")
-        problem = _value_problem(value)
+        problem = value_problem(value)
         if problem:
             problems.append(f"{where} {name}: {problem}")
     if where == "set":
@@ -249,14 +249,14 @@ def _field_problems(where, fields):
             problems.append(f"status must be one of {', '.join(STATUSES)}")
         if fields.get("owner") is not None and not is_owner(fields["owner"]):
             problems.append("owner must be a person: or team: ID")
-        if fields.get("successor") is not None and not _is_id(fields["successor"]):
+        if fields.get("successor") is not None and not is_id(fields["successor"]):
             problems.append("successor must be an ID")
     return problems
 
 
-def _value_problem(value):
+def value_problem(value):
     if isinstance(value, list):
-        return next(filter(None, map(_value_problem, value)), None)
+        return next(filter(None, map(value_problem, value)), None)
     if isinstance(value, dict):
         return "a value cannot be an object; use dotted field names such as target.filter"
     if isinstance(value, float) and not math.isfinite(value):
@@ -274,5 +274,5 @@ def _is_unicode(value):
     return not isinstance(value, str) or not re.search("[\ud800-\udfff]", value)
 
 
-def _is_id(value):
+def is_id(value):
     return isinstance(value, str) and bool(ID.fullmatch(value))

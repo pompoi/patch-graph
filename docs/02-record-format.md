@@ -158,6 +158,17 @@ An owner is a person or a team. The first of these that applies decides who can 
 - **A new owner must be in the directory and still here.**
 - **Who speaks is looked up when the yes is given.** The log keeps the answer in `for`, so history can be read without knowing who was on which team that day.
 
+## What is loaded instead
+
+Three lists are loaded rather than written, so they are not in the log: people and teams, [data types](03-three-layer-graph.md#ids-for-data-types), and [systems and datastores](03-three-layer-graph.md#systems-and-datastores). Each has a source that already decides what is true, with a history of its own.
+
+People can still describe a system or datastore with ordinary change sets, with these differences:
+
+- `create` uses the ID and the kind from the config, and is refused for anything not in it.
+- `set` cannot touch a field the config gives, though `expect` may name one.
+- The owner in the config counts as the owner, ahead of an `owner` set through the door.
+- `retire` and `restore` follow the config: a description can be retired only when the thing is gone, and restored only when it is back.
+
 ## Links count as part of the object they start from
 
 What a metric points at is part of what it means. So creating, changing or retiring a link touches the object at its `from` end: it adds a version to that object, waits if that object is certified, and drops it to draft if it is reviewed. The object at the `to` end is not touched, so anyone can link a report to a certified metric.
@@ -186,7 +197,7 @@ A retired object keeps its ID and history but takes no changes, except `restore`
 
 - **Owner is a field on the object.** It names a person or a team. Handing an object over always needs the current owner's yes. Anyone can claim an object that has no owner. An object with no owner cannot be certified.
 - **The drop to draft is a rule, not a record.** It follows from applying the edit, so the log needs no extra entry.
-- **"Needs re-check" is a flag, not a status.** It is computed for reviewed and certified objects: something the object points at has changed since its status was last set, a data type it points at has left the vault, or its evidence no longer holds. A certified object that needs a re-check is still certified and still protected. Setting the same status again clears the flag.
+- **"Needs re-check" is a flag, not a status.** It is computed for reviewed and certified objects: something the object points at has changed since its status was last set, a data type it points at has left the vault, what the config says about it has changed, or its evidence no longer holds. A certified object that needs a re-check is still certified and still protected. Setting the same status again clears the flag.
 
 ## Design choices
 

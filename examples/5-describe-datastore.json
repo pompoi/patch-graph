@@ -1,0 +1,12 @@
+{
+  "reason": "People keep asking why open deals are missing",
+  "schema": "3",
+  "changes": [
+    {
+      "id": "store:sales",
+      "op": "create",
+      "kind": "datastore",
+      "set": { "note": "Closed deals only" }
+    }
+  ]
+}

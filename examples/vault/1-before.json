@@ -8,28 +8,36 @@
       "name": "hub_customer",
       "config": {
         "meta": {}
-      }
+      },
+      "database": "acme",
+      "schema": "sales"
     },
     "model.vault.hub_contract": {
       "resource_type": "model",
       "name": "hub_contract",
       "config": {
         "meta": {}
-      }
+      },
+      "database": "acme",
+      "schema": "sales"
     },
     "model.vault.link_customer_contract": {
       "resource_type": "model",
       "name": "link_customer_contract",
       "config": {
         "meta": {}
-      }
+      },
+      "database": "acme",
+      "schema": "sales"
     },
     "model.vault.sat_customer_details": {
       "resource_type": "model",
       "name": "sat_customer_details",
       "config": {
         "meta": {}
-      }
+      },
+      "database": "acme",
+      "schema": "sales"
     }
   }
 }

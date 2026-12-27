@@ -30,12 +30,13 @@ Python because dbt is written in it, so harvesters could call the door directly.
 
 ## Commands
 
-`submit`, `queue`, `accept`, `decline`, `withdraw`, `show`, `history`, `load`, `orphans`, `rebuild`. The user is named with `--as`, and the directory of people and teams with `--people`.
+`submit`, `queue`, `accept`, `decline`, `withdraw`, `show`, `history`, `load`, `load-systems`, `orphans`, `rebuild`. The user is named with `--as`, and the directory of people and teams with `--people`.
 
 ## Left out
 
 - A UI, MCP, the dbt vault and Spanner.
 - Sign-in: `--as` trusts the name it is given.
+- The real list of systems: it is read from a JSON file, such as `examples/systems.json`, that another format has to be turned into.
 - A real directory: people and teams are read from a JSON file, such as `examples/people.json`.
 - An ontology: `schema` is recorded, not checked.
 - "Needs re-check" for changes to what a type holds. It covers links between objects in the graph, and types that leave the vault.
@@ -55,7 +56,7 @@ The door needs an answer to each of these. They are choices made for the prototy
 | What can a field hold? | Text, a number, true or false, or a list. Not an object: use a dotted name such as `target.filter`, so that two writers cannot reach the same value by different names |
 | How is a field cleared? | Set it to `null`. A missing field and `null` are the same |
 | Do links have an owner and a status? | No. They follow the object they start from |
-| What can a link point at? | A live object in the graph, or a `type:` ID. Types are checked once a dbt manifest has been loaded; before that, any is accepted |
+| What can a link point at? | A live object in the graph, or a `type:` ID, but not a system or datastore. Types are checked once a dbt manifest has been loaded; before that, any is accepted |
 | What can a retired object still take? | Only `restore` |
 | Can a new object start as certified? | No. It starts as draft, and a second change set certifies it |
 | Whose yes counts when a writer asked to wait and no yes is required? | Whoever speaks for any owner of an object it touches, or any person if none has an owner |
@@ -74,7 +75,7 @@ All seven things held for the rules as first written, but the rules themselves h
 | 4 | An agent sets a name to the value it already has, and the real author may then review their own work | Only the last editor is kept from reviewing | Nobody who has edited the object since it was last reviewed or certified can review it, and an edit that changes nothing is refused |
 | 5 | A reviewer can never clear "needs re-check" | Read literally, reviewing makes the reviewer the writer of the current version | Say "did not last edit its content". The prototype already reads it this way |
 
-Teams, people who have left and the steward were added later the same day, as decisions 19 to 24, data types as decisions 25 to 27, and `restore` as decision 28.
+Teams, people who have left and the steward were added later the same day, as decisions 19 to 24, data types as decisions 25 to 27, `restore` as decision 28, and systems and datastores as decisions 29 to 31.
 
 Smaller gaps in the prototype itself, left as they are:
 
@@ -86,4 +87,7 @@ Smaller gaps in the prototype itself, left as they are:
 - The history of an object can include a link that a declined change set proposed for it, and that was later created elsewhere under the same ID.
 - The directory is read afresh for each command, but nothing notices if the file is old or incomplete. Someone missing from it counts as gone, so the steward can act for them.
 - If a table is renamed without a `graph_id` and a different table takes its old name in the same commit, the ID silently moves to the new table. `load` only reports the renamed one as new.
-- The loaded types are not in the log, so `rebuild` does not check them. Loading the manifest again restores them, but not the memory of what went when.
+- What is loaded is not in the log, so `rebuild` does not check it. Loading again restores it, but not the memory of what went when, nor the last owner the config named.
+- If the config names an owner, then stops, an owner set through the door before that counts again.
+- A renamed datastore without a `graph_id` whose old name goes to a different one moves the ID, just as for tables.
+- A type is matched to a datastore only when the dataset is written exactly as dbt has it.

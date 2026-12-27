@@ -1,0 +1,13 @@
+{
+  "systems": {
+    "bigquery": { "purpose": "Warehouse for reporting" }
+  },
+  "datastores": {
+    "sales": {
+      "system": "bigquery",
+      "dataset": "acme.sales",
+      "location": "eu",
+      "owner": "team:analytics"
+    }
+  }
+}

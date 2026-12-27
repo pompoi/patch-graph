@@ -7,7 +7,7 @@
 ## Three-layer graph
 
 - Do the vault's hubs, links and event tables really start with `hub_`, `link_` and `event_`?
-- Do owners and harvesters write the systems layer through the write door, or is it loaded straight from config the way the vault loads the data layer?
+- In what form is the existing list of systems and datastores, and does it name an owner and a BigQuery dataset for each datastore?
 - How should data be processed from the BigQuery SQL in the dbt data vault to the Spanner graph? A preferred approach was mentioned but not yet described.
 
 ## Chat graph

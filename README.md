@@ -12,20 +12,21 @@ The method is borrowed from how the design editor [OpenPencil](https://github.co
 flowchart LR
   UI[Editor UI] --> Door
   AI[AI chat and MCP] --> Door
-  CLI[CLI and harvesters] --> Door
+  CLI[CLI and scripts] --> Door
   Door[One write door] -->|applied changes| Graph[(The graph, current state)]
   Door -->|appends| Log[(Change log)]
   Log -->|change stream| Review[Review queue]
   Log -->|change stream| Trust[Trust checker]
   Log -->|change stream| Views[Views, search and apps]
   Graph <--> Bundle[Snapshot bundle]
+  Lists[Lists from dbt and config] -->|loaded| Graph
 ```
 
 ## Two uses of the method
 
 | Graph | What it holds | Status |
 |---|---|---|
-| [Three-layer graph](docs/03-three-layer-graph.md) | Systems, data and domain knowledge, with people and teams | Structure and record format agreed |
+| [Three-layer graph](docs/03-three-layer-graph.md) | Systems, data and domain knowledge, with people and teams | Structure, record format and sources agreed |
 | [Chat graph](docs/04-chat-graph.md) | Chats, named messages, decisions and artefacts | Proposed |
 
 ## Read in this order
@@ -86,6 +87,16 @@ patchgraph show 7f3a:12
 patchgraph load examples/vault/3-with-graph-id.json
 patchgraph show 7f3a:12
 ```
+
+Systems and datastores are loaded from a config file. What people know about them goes through the door:
+
+```bash
+patchgraph load-systems examples/systems.json
+patchgraph submit examples/5-describe-datastore.json --as person:ana
+patchgraph show store:sales
+```
+
+`show` says which facts come from the config. Those can only be changed there.
 
 With a real dbt project, load its `target/manifest.json`. Everything is kept in `patchgraph.db` in the current folder. `patchgraph --help` lists the other commands. To run the tests, install `pytest` and run `python -m pytest`.
 

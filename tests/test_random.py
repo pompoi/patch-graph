@@ -9,10 +9,12 @@ from helpers import create, edit, link, restore, retire, submission
 from patchgraph.door import Door
 from patchgraph.people import Directory
 from patchgraph.records import Refused
+from patchgraph.systems import read_config
 
 PEOPLE = ["person:ana", "person:bo", "person:cy"]
 TEAMS = {"person:ana": "team:x", "person:bo": "team:x", "person:cy": "team:y", "person:dee": None}
 WRITERS = [*TEAMS, "agent:claude"]
+STORES = ["store:a", "store:b", "store:c"]
 OWNERS = [*PEOPLE, *PEOPLE, "team:x", "team:y"]
 STEPS = 800
 
@@ -33,6 +35,8 @@ class Writer:
         way = pick.random()
         if len(things) < 4 or way < 0.08:
             return create(self.new_id("m"), name=pick.randint(0, 3), owner=pick.choice([None, *OWNERS]))
+        if way > 0.97:
+            return create(pick.choice(STORES), kind="datastore", unit="kg")
         gone = [o for o in objects.values() if o.retired]
         if gone and pick.random() < 0.08:
             old = pick.choice(gone)
@@ -60,6 +64,12 @@ class Writer:
 def directory(left):
     people = {id: {"teams": [team] if team else [], "left": id in left} for id, team in TEAMS.items()}
     return Directory.parse({"steward": "person:dee", "people": people})
+
+
+def config(owners):
+    """Some of STORES, each with an owner or None."""
+    stores = {id[6:]: {"system": "s"} | ({"owner": owner} if owner else {}) for id, owner in owners.items()}
+    return read_config({"systems": {"s": {}}, "datastores": stores})
 
 
 def may_speak(who, owner, left):
@@ -117,11 +127,20 @@ def changed_after(door, seen, before):
 def test_random_writes_keep_every_promise(tmp_path, seed):
     door, writer, tally = Door(tmp_path / "graph.db", people=directory(set())), Writer(seed), Counter()
     pick, editors, left = writer.random, defaultdict(set), set()
+    named, last_named = {}, {}  # the owners in the config now, and the last one it gave each store
+
+    def owner_of(object):
+        return named.get(object.id) or object.owner or last_named.get(object.id)
+
 
     for _ in range(STEPS):
         if pick.random() < 0.03:
             left ^= {pick.choice(PEOPLE)}
             door.people = directory(left)
+        if pick.random() < 0.03:
+            named = {id: pick.choice([None, None, *OWNERS]) for id in pick.sample(STORES, 2)}
+            last_named |= {id: owner for id, owner in named.items() if owner}
+            door.load_systems(config(named))
         before, entries = door.store.load().objects, len(door.store.entries())
         waiting = door.queue()
         actor = pick.choice(WRITERS)
@@ -165,24 +184,30 @@ def test_random_writes_keep_every_promise(tmp_path, seed):
         for id, old in before.items():
             changed = content(before, id) != content(after, id)
             if old.status == "certified":
-                assert not changed or agreed(old.owner), f"{id} changed without its owner"
-                assert after[id].owner is not None
+                assert not changed or agreed(owner_of(old)), f"{id} changed without its owner"
+                assert owner_of(after[id]) is not None
             elif after[id].status == "certified":
-                assert agreed(old.owner), f"{id} certified without its owner"
+                assert agreed(owner_of(old)), f"{id} certified without its owner"
             if old.status == "reviewed" and changed and after[id].status == "reviewed":
                 raise AssertionError(f"{id} was edited and stayed reviewed")
-            if old.owner and not old.retired and (after[id].owner != old.owner or after[id].retired):
-                assert agreed(old.owner), f"{id} handed over or retired without its owner"
+            if owner_of(old) and not old.retired and (after[id].owner != old.owner or after[id].retired):
+                assert agreed(owner_of(old)), f"{id} handed over or retired without its owner"
             assert after[id].version - old.version in (0, 1)
             if old.retired and after[id] != old:
                 tally["restored"] += 1
                 assert any(c.id == id and c.op == "restore" and c.base == old.version for c in cs.changes)
                 assert not after[id].retired and after[id].status == (None if old.is_link else "draft")
-                assert old.owner is None or agreed(old.owner), f"{id} restored without its owner"
+                assert owner_of(old) is None or agreed(owner_of(old)), f"{id} restored without its owner"
             if after[id].is_link and changed and not after[id].retired:
                 assert not after[after[id].from_].retired, f"{id} changed while its start is retired"
 
         for change in cs.changes:
+            if change.id in STORES:
+                tally["store"] += 1
+                assert change.op != "create" or change.id in named
+                assert change.op != "retire" or change.id not in named
+                assert not (named.get(change.id) and "owner" in change.set), "the config names the owner"
+            assert change.to not in STORES and change.set.get("successor") not in STORES
             if change.set.get("status") in ("reviewed", "certified"):
                 pointed_at = {o.to for o in after.values() if o.from_ == change.id and not o.retired}
                 unseen = changed_after(door, cs.seen, before=last.seq)
@@ -204,4 +229,4 @@ def test_random_writes_keep_every_promise(tmp_path, seed):
     assert {i for i, o in now.items() if o.retired} == retired
     assert door.rebuild() == []
     assert tally["applied"] > 80 and tally["refused"] > 40 and tally["proposed"] > 10 and tally["rejected"] > 2, tally
-    assert tally["stand-in"] > 5 and tally["restored"] > 2, tally
+    assert tally["stand-in"] > 5 and tally["restored"] > 2 and tally["store"] > 5, tally

@@ -1,5 +1,6 @@
 """Short ways to write the records the tests need."""
 
+from patchgraph.catalogue import Item
 from patchgraph.records import parse
 
 ANA, BO, CY = "person:ana", "person:bo", "person:cy"
@@ -36,6 +37,12 @@ def submission(*changes, reason="because", schema="1", seen=0):
 
 def change_set(*changes, by=ANA, id="cs:1", seen=0):
     return parse(submission(*changes, seen=seen), id=id, by=by, via="cli", at="2026-12-27T12:00:00Z")
+
+
+def types(names, dataset=None):
+    """{type ID: table name} as items loaded from dbt."""
+    fields = {"dataset": dataset} if dataset else {}
+    return [Item(id, "type", name, fields) for id, name in names.items()]
 
 
 def dotted(fields):

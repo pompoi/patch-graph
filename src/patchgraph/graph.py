@@ -7,8 +7,9 @@ from the log.
 
 from dataclasses import dataclass, field, replace
 
+from .catalogue import Catalogue
 from .records import VOUCHED
-from .vault import Vault
+from .systems import is_thing
 
 
 @dataclass(frozen=True)
@@ -39,9 +40,10 @@ class Object:
 
 
 class Graph:
-    def __init__(self, objects=None, vault=None):
+    def __init__(self, objects=None, vault=None, systems=None):
         self.objects = dict(objects or {})
-        self.vault = vault or Vault()  # the types its links may point at
+        self.vault = vault or Catalogue("the vault")  # the types its links may point at
+        self.systems = systems or Catalogue("the config")  # an object with the same ID holds what people wrote
 
     def get(self, id):
         return self.objects.get(id)
@@ -50,7 +52,28 @@ class Graph:
         return [o for o in self.objects.values() if o.from_ == id and not o.retired]
 
     def copy(self):
-        return Graph(self.objects, self.vault)  # objects are never changed in place
+        return Graph(self.objects, self.vault, self.systems)  # objects are never changed in place
+
+
+    def fields(self, id):
+        """An object's fields together with what the config says, which goes first."""
+        this, item = self.get(id), self.systems.get(id)
+        return (this.fields if this else {}) | (item.fields if item else {})
+
+    def owner(self, id):
+        """The owner in the config, or the one set through the door, or the last one the config had."""
+        last = self.systems.items.get(id)
+        return self.fields(id).get("owner") or (last.owner if last else None)
+
+    def store_of(self, type):
+        """The datastore a type is kept in, worked out from its dataset, or None."""
+        dataset = type.fields.get("dataset")
+        return next((i.id for i in self.systems.here() if dataset and i.fields.get("dataset") == dataset), None)
+
+    def holds(self, id):
+        """The types kept in a datastore, or the datastores that belong to a system."""
+        types = [t.id for t in self.vault.here() if self.store_of(t) == id]
+        return sorted(types + [i.id for i in self.systems.here() if i.fields.get("system") == id])
 
 
 def start_of_link(graph, change):
@@ -127,12 +150,28 @@ def broken_types(graph):
     return {type: sorted(ids) for type, ids in sorted(uses.items())}
 
 
+def broken_things(graph):
+    """Systems and datastores that are gone but still matter, each with what is left behind."""
+    left = {}
+    for item in graph.systems.items.values():
+        if item.gone:
+            dataset, notes = item.fields.get("dataset"), graph.get(item.id)
+            types = [t for t in graph.vault.here() if dataset and t.fields.get("dataset") == dataset]
+            left[item.id] = sorted(t.id for t in types if not graph.store_of(t))
+            left[item.id] += ["its own notes"] if notes and not notes.retired else []
+    return {id: what for id, what in sorted(left.items()) if what}
+
+
 def recheck(graph, id):
     """Why a reviewed or certified object needs a re-check. Empty when it does not."""
     this = graph.get(id)
     if this is None or this.retired or this.status not in VOUCHED:
         return []
     reasons = []
+    if is_thing(id):
+        missing, item = graph.systems.missing(id), graph.systems.get(id)
+        reasons += [missing] if missing else []
+        reasons += ["what the config says about it has changed"] if item and item.changed >= this.status_seq else []
     for target_id in sorted({link.to for link in graph.links_from(id)}):
         target = graph.get(target_id)
         if target is None:  # a type in the data layer

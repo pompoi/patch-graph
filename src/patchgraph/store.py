@@ -2,7 +2,7 @@
 
 `change_set`, `change` and `log` are append-only, and the database refuses
 anything else. `object` is the current graph, which can be rebuilt from them.
-`type` and `load` are the data layer as last loaded. The log does not cover them.
+`item` and `load` hold what was last loaded from outside. The log does not cover them.
 """
 
 import json
@@ -10,11 +10,11 @@ import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass
 
+from .catalogue import Catalogue, Item
 from .graph import Graph, Object
 from .records import Change, ChangeSet
-from .vault import Type, Vault
 
-LAYOUT = 4  # raised whenever the tables change
+LAYOUT = 5  # raised whenever the tables change
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS change_set (
@@ -39,10 +39,10 @@ CREATE TABLE IF NOT EXISTS object (
   retired INTEGER NOT NULL, fields TEXT NOT NULL, author TEXT NOT NULL, editors TEXT NOT NULL,
   content_seq INTEGER NOT NULL, status_seq INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS load (seq INTEGER PRIMARY KEY, at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS type (
-  id TEXT PRIMARY KEY, name TEXT NOT NULL, added INTEGER NOT NULL REFERENCES load (seq),
-  gone INTEGER REFERENCES load (seq)
+CREATE TABLE IF NOT EXISTS load (place TEXT NOT NULL, seq INTEGER NOT NULL, at TEXT NOT NULL, PRIMARY KEY (place, seq));
+CREATE TABLE IF NOT EXISTS item (
+  place TEXT NOT NULL, id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, fields TEXT NOT NULL,
+  added INTEGER NOT NULL, gone INTEGER, changed INTEGER NOT NULL, owner TEXT
 );
 """
 
@@ -169,7 +169,7 @@ class Store:
                 *(id, kind, from_, to, version, bool(retired), json.loads(fields)),
                 *(author, frozenset(json.loads(editors)), content, status),
             )
-        return Graph(objects, self.vault())
+        return Graph(objects, self.catalogue("the vault"), self.catalogue("the config"))
 
     def save(self, graph, ids):
         for o in map(graph.get, sorted(ids)):
@@ -179,15 +179,22 @@ class Store:
                 + (_json(o.fields), o.author, _json(sorted(o.editors)), o.content_seq, o.status_seq),
             )
 
-    def vault(self):
-        [loads] = self.db.execute("SELECT COUNT(*) FROM load").fetchone()
-        return Vault({row[0]: Type(*row) for row in self.db.execute("SELECT * FROM type")}, loads)
+    def catalogue(self, place):
+        [loads] = self.db.execute("SELECT COUNT(*) FROM load WHERE place = ?", (place,)).fetchone()
+        items = {}
+        for row in self.db.execute("SELECT * FROM item WHERE place = ?", (place,)):
+            _, id, kind, name, fields, *kept = row
+            items[id] = Item(id, kind, name, json.loads(fields), *kept)
+        return Catalogue(place, items, loads)
 
-    def save_vault(self, vault, at):
-        self.db.execute("INSERT INTO load VALUES (?, ?)", (vault.loads, at))
+    def save_catalogue(self, catalogue, at):
+        self.db.execute("INSERT INTO load VALUES (?, ?, ?)", (catalogue.place, catalogue.loads, at))
         self.db.executemany(
-            "INSERT OR REPLACE INTO type VALUES (?, ?, ?, ?)",
-            [(t.id, t.name, t.added, t.gone) for t in vault.types.values()],
+            "INSERT OR REPLACE INTO item VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (catalogue.place, i.id, i.kind, i.name, _json(i.fields), i.added, i.gone, i.changed, i.owner)
+                for i in catalogue.items.values()
+            ],
         )
 
     def forget(self, ids):

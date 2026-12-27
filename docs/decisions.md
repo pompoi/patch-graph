@@ -32,3 +32,6 @@ Newest last. Times are Europe/Copenhagen.
 | 26 | 2026-12-27 18:44 | The list of types is loaded from dbt, and the door refuses links to types that are not in it | The vault is the data layer's own write door, and a mistyped ID should not get in |
 | 27 | 2026-12-27 18:44 | A type that disappears is flagged on whatever points at it, together with the types that appeared at the same time | A forgotten `graph_id` looks like a type going and another coming |
 | 28 | 2026-12-27 19:12 | A retired object can be restored under its old ID, as a draft, with its owner's yes. Adjusts 15 | A mistake should not cost the ID, the history and every link; coming back certified would vouch for something nobody has looked at |
+| 29 | 2026-12-27 19:33 | What systems and datastores exist is loaded from the config; what people say about them goes through the write door, under the same ID. Adjusts 4 | What exists is true whether or not anyone approves it, while a description needs a name, a reason and a history |
+| 30 | 2026-12-27 19:33 | A fact the config gives, the owner included, can only be changed in the config | Two places to change one fact would drift apart |
+| 31 | 2026-12-27 19:33 | Which datastore holds a type is worked out from the dataset in dbt, and nothing links to a datastore through the door | It is already known, and a link written by hand would go stale |

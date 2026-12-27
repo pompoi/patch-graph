@@ -7,8 +7,9 @@ from helpers import ANA, BO, BOT, CY, create, edit, restore, retire, submission
 from patchgraph.cli import main
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
-CREATE, CERTIFY, TIGHTEN, RENAME = (str(p) for p in sorted(EXAMPLES.glob("[0-9]*.json")))
+CREATE, CERTIFY, TIGHTEN, RENAME, DESCRIBE = (str(p) for p in sorted(EXAMPLES.glob("[0-9]*.json")))
 PEOPLE = str(EXAMPLES / "people.json")
+SYSTEMS = str(EXAMPLES / "systems.json")
 
 
 @pytest.fixture
@@ -103,6 +104,62 @@ def test_a_table_name_that_comes_back_may_be_another_table(run):
     assert "back: type:hub_customer, the table hub_customer; if this is a different table" in run("load", first)
     run("load", second)
     assert "back: type:hub_customer, the table hub_account\n" in run("load", last)
+
+
+def test_the_fourth_story_in_the_readme(run, tmp_path):
+    certified(run)
+    run("load", sorted((EXAMPLES / "vault").glob("*.json"))[-1])
+    assert run("load-systems", SYSTEMS) == "2 systems and datastores in the config\n"
+    assert run("submit", DESCRIBE, "--as", ANA) == "cs:3 applied, store:sales is now version 1\n"
+    assert run("show", "store:sales") == (
+        "store:sales  datastore  version 1  draft  owned by team:analytics\n"
+        "  part of: system:bigquery\n"
+        "  holds: type:hub_contract, type:hub_customer, type:link_customer_contract\n"
+        '  dataset: "acme.sales"  (from the config)\n'
+        '  location: "eu"  (from the config)\n'
+        '  note: "Closed deals only"\n'
+        "  last edited by person:ana\n"
+        "  seen: 3\n"
+    )
+    assert run("show", "type:hub_customer") == (
+        "type:hub_customer  type, now named hub_account\n"
+        "  stored in: store:sales\n"
+        '  dataset: "acme.sales"  (from the vault)\n'
+        "  seen: 3\n"
+    )
+    assert "system:bigquery  system\n  holds: store:sales\n" in run("show", "system:bigquery")
+
+
+def test_show_says_when_the_config_overrides_what_someone_wrote(run, tmp_path):
+    run("load-systems", SYSTEMS)
+    run("submit", DESCRIBE, "--as", ANA)
+    config = json.loads(Path(SYSTEMS).read_text())
+    config["datastores"]["sales"]["note"] = "All deals"
+    path = tmp_path / "later.json"
+    path.write_text(json.dumps(config))
+    assert run("load-systems", path) == "2 systems and datastores in the config\nchanged: store:sales\n"
+    text = run("show", "store:sales")
+    assert '  note: "All deals"  (from the config)\n' in text
+    assert '  note: "Closed deals only"  (not used, since the config gives it too)\n' in text
+
+
+def test_a_datastore_that_goes_says_what_it_held(run, tmp_path):
+    run("load", sorted((EXAMPLES / "vault").glob("*.json"))[0])
+    run("load-systems", SYSTEMS)
+    run("submit", DESCRIBE, "--as", ANA)
+    config = json.loads(Path(SYSTEMS).read_text())
+    config["datastores"] = {"crm": {"system": "bigquery", "dataset": "acme.crm"}}
+    path = tmp_path / "later.json"
+    path.write_text(json.dumps(config))
+    text = run("load-systems", path)
+    assert "new: store:crm\ngone: store:sales\n" in text
+    assert "store:sales is no longer in the config; store:crm appeared when it went" in text
+    assert "(used by type:hub_contract, type:hub_customer, type:link_customer_contract, its own notes)" in text
+    assert "If one was renamed, give it graph_id: store:sales in the config and load again." in text
+    assert "in no listed datastore: type:hub_contract, type:hub_customer, type:link_customer_contract" in text
+    assert "store:sales is no longer in the config" in run("show", "store:sales")
+    path.write_text('{"systems": {}}')
+    assert "later.json" in run("load-systems", path, code=2)
 
 
 def test_loading_again_says_what_was_renamed(run):

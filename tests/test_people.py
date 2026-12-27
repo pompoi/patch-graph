@@ -245,7 +245,7 @@ def test_orphans_lists_what_needs_a_new_owner(door):
     door.submit(submission(retire("d:3", 1)), BO)
     assert door.orphans() == []
     door.people = directory(left=[BO])
-    assert [(o.object.id, o.gone, o.speakers) for o in door.orphans()] == [
+    assert [(o.id, o.gone, o.speakers) for o in door.orphans()] == [
         ("d:1", "person:bo has left", {CY}), ("m:1", "person:bo has left", {CY}),
     ]
 

@@ -4,7 +4,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from . import rules
-from .graph import Graph, Object, apply, broken_types, recheck
+from .catalogue import Item
+from .graph import Graph, Object, apply, broken_things, broken_types, recheck
 from .people import EVERYONE
 from .records import ChangeSet, Refused, is_person, parse
 from .store import Store
@@ -31,11 +32,16 @@ class Waiting:
 
 @dataclass(frozen=True)
 class View:
-    object: Object
+    object: Object | None  # what people wrote; None for something loaded that nobody has written about
+    item: Item | None  # what was loaded, for a type, a system or a datastore
+    owner: str | None
+    within: str | None  # the datastore a type is in, or the system a datastore belongs to
+    holds: list[str]  # the other way round
     links: list[Object]
     recheck: list[str]
     seen: int  # the last log entry this view takes in; name it as `seen` when reviewing or certifying
     gone: str | None  # why its owner can no longer speak for it
+    missing: str | None  # why it is no longer among what was loaded
     names: dict[str, str]  # what the tables behind the types it points at are called now
 
 
@@ -45,16 +51,20 @@ class Loaded:
     new: list[str]  # empty on the first load, when everything is new
     gone: list[str]
     back: list[str]
-    renamed: list[tuple[str, str, str]]  # the ID, the old table name and the new one
-    broken: dict[str, list[str]]  # missing types that are still pointed at, and by what
+    renamed: list[tuple[str, str, str]]  # the ID, the old name and the new one
+    changed: list[str]  # those with other fields than before
+    broken: dict[str, list[str]]  # what is gone but still relied on, and by what
     problems: dict[str, str]  # why each of those is missing
     names: dict[str, str]
+    loose: list[str]  # types whose dataset belongs to no listed datastore
 
 
 @dataclass(frozen=True)
 class Orphan:
-    object: Object
+    id: str
+    kind: str
     gone: str
+    in_config: bool  # the config names the owner, so that is where to change it
     speakers: set[str]  # who can hand it over
 
 
@@ -115,25 +125,34 @@ class Door:
                 raise Refused([f"only its author, {cs.by}, can withdraw {id}"])
             return self._reject(cs, by, reason)
 
-    def load(self, names):
-        """Replace the list of types with {type ID: table name}, as read from dbt."""
+    def load(self, types):
+        """Replace the list of types, as read from dbt."""
+        return self._load("vault", types, broken_types)
+
+    def load_systems(self, items):
+        """Replace the list of systems and datastores, as read from the config."""
+        return self._load("systems", items, broken_things)
+
+    def _load(self, what, found, find_broken):
         with self.store.write():
             graph = self.store.load()
-            old, vault = graph.vault, graph.vault.load(names)
-            self.store.save_vault(vault, self.clock())
-        before = {id: type.name for id, type in old.types.items() if not type.gone}
-        kept = sorted(before.keys() & names.keys())
-        graph.vault = vault
-        broken = broken_types(graph)
+            old = getattr(graph, what)
+            new = old.load(found, self.store.last_seq())
+            self.store.save_catalogue(new, self.clock())
+        setattr(graph, what, new)
+        before, after = {i.id: i for i in old.here()}, {i.id: i for i in found}
+        kept, broken = sorted(before.keys() & after.keys()), find_broken(graph)
         return Loaded(
-            count=len(names),
-            new=sorted(names.keys() - old.types.keys()) if old.loads else [],
-            gone=sorted(before.keys() - names.keys()),
-            back=sorted(names.keys() & old.types.keys() - before.keys()),
-            renamed=[(id, before[id], names[id]) for id in kept if before[id] != names[id]],
+            count=len(after),
+            new=sorted(after.keys() - old.items.keys()) if old.loads else [],
+            gone=sorted(before.keys() - after.keys()),
+            back=sorted(after.keys() & old.items.keys() - before.keys()),
+            renamed=[(id, before[id].name, after[id].name) for id in kept if before[id].name != after[id].name],
+            changed=[id for id in kept if before[id].fields != after[id].fields],
             broken=broken,
-            problems={id: vault.missing(id) for id in broken},
-            names=dict(names),
+            problems={id: new.missing(id) for id in broken},
+            names={id: item.name for id, item in after.items()},
+            loose=sorted(t.id for t in graph.vault.here() if graph.systems.loads and not graph.store_of(t)),
         )
 
     def rebuild(self):
@@ -167,26 +186,47 @@ class Door:
     def show(self, id):
         with self.store.read():
             graph, last = self.store.load(), self.store.last_seq()
-        this = graph.get(id)
-        if this is None:
+        this, types = graph.get(id), graph.vault.items
+        item = types.get(id) or graph.systems.items.get(id)
+        if this is None and item is None:
             return None
         links = sorted(graph.links_from(id), key=lambda link: link.id)
-        names = {link.to: graph.vault.types[link.to].name for link in links if link.to in graph.vault.types}
-        return View(this, links, recheck(graph, id), last, self._ownerless(this), names)
+        return View(
+            object=this,
+            item=item,
+            owner=graph.owner(id),
+            within=item and (graph.store_of(item) if id in types else item.fields.get("system")),
+            holds=graph.holds(id) if item else [],
+            links=links,
+            recheck=recheck(graph, id),
+            seen=last,
+            gone=self._ownerless(graph, id),
+            missing=(graph.vault if id in types else graph.systems).missing(id) if item else None,
+            names={link.to: types[link.to].name for link in links if link.to in types},
+        )
 
     def orphans(self):
-        """Objects whose owner can no longer speak for them, and who can hand each one over."""
+        """Whatever has an owner who can no longer speak for it, and who can hand it over."""
         with self.store.read():
-            objects = self.store.load().objects
-        found = [(o, self._ownerless(o)) for _, o in sorted(objects.items())]
-        return [Orphan(o, gone, self.people.speakers(o.owner)) for o, gone in found if gone]
+            graph = self.store.load()
+        found = []
+        for id in sorted(graph.objects.keys() | {item.id for item in graph.systems.here()}):
+            gone, item = self._ownerless(graph, id), graph.systems.get(id)
+            if gone:
+                kind = item.kind if item else graph.get(id).kind
+                in_config = bool(item and item.fields.get("owner"))
+                found.append(Orphan(id, kind, gone, in_config, self.people.speakers(graph.owner(id))))
+        return found
 
     def history(self, id):
         """Log entries for a change set, or for an object and the links that start from it."""
         return self.store.entries(id) if id.startswith("cs:") else self.store.entries_about(id)
 
-    def _ownerless(self, object):
-        return self.people.gone(object.owner) if object.owner and not object.retired else None
+    def _ownerless(self, graph, id):
+        if self.people is EVERYONE:
+            return None  # with no directory, nobody is known to have left
+        this, owner = graph.get(id), graph.owner(id)
+        return self.people.gone(owner) if owner and not (this and this.retired) else None
 
     def _problems(self, graph, cs):
         try:

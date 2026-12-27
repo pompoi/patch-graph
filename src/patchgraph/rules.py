@@ -6,6 +6,7 @@ Pure functions over the current graph. They follow docs/02-record-format.md.
 from .graph import apply, edits_content, touched
 from .people import EVERYONE
 from .records import VOUCHED, Refused, is_person, same
+from .systems import is_thing
 
 
 def check(graph, cs, people=EVERYONE):
@@ -16,7 +17,7 @@ def check(graph, cs, people=EVERYONE):
     problems, wrong = [], set()
     arriving = {change.id for change in cs.changes if change.op in ("create", "restore")}
     for change in cs.changes:
-        found = _exists(graph, change, arriving) or _fits(graph, change)
+        found = _loaded(graph, change) or _exists(graph, change, arriving) or _fits(graph, change)
         problems += [f"{change.id}: {problem}" for problem in found]
         if found:
             wrong.add(change.id)
@@ -48,26 +49,27 @@ def _claims(graph, cs):
     found = []
     for id in sorted(touched(graph, cs)):
         before, change = graph.get(id), changes.get(id)
-        if before is None or before.owner is None:
+        owner = graph.owner(id)
+        if before is None or owner is None:
             continue
-        only = f"only its owner, {before.owner}, can"
+        only = f"only its owner, {owner}, can"
         if change and change.op == "restore":
-            found.append((before.owner, f"{only} restore {id}"))
+            found.append((owner, f"{only} restore {id}"))
         elif before.status == "certified":
-            found.append((before.owner, f"{id} is certified and owned by {before.owner}"))
+            found.append((owner, f"{id} is certified and owned by {owner}"))
         elif change and change.op == "retire":
-            found.append((before.owner, f"{only} retire {id}"))
+            found.append((owner, f"{only} retire {id}"))
         elif change and "owner" in change.set:
-            found.append((before.owner, f"{only} hand {id} over"))
+            found.append((owner, f"{only} hand {id} over"))
         elif change and change.set.get("status") == "certified":
-            found.append((before.owner, f"{only} certify {id}"))
+            found.append((owner, f"{only} certify {id}"))
     return found
 
 
 def asked(graph, cs, people=EVERYONE):
     """The owners a waiting change set is put to: those it needs, or else those of whatever it touches."""
     new = {change.id: change.set.get("owner") for change in cs.changes if change.op == "create"}
-    touches = {new[id] if id in new else graph.get(id).owner for id in touched(graph, cs)} - {None}
+    touches = {new.get(id) or graph.owner(id) for id in touched(graph, cs)} - {None}
     return required(graph, cs, people) or touches
 
 
@@ -116,6 +118,26 @@ def describe(object):
     return {"version": object.version, "retired": object.retired, "fields": dict(object.fields)}
 
 
+def _loaded(graph, change):
+    """What the config decides, a change cannot: which systems there are, how they connect, and their loaded fields."""
+    for end in (change.from_, change.to):
+        if end and is_thing(end):
+            return [f"links cannot start or end at {end}; the config connects systems, and definitions use data types"]
+    if not is_thing(change.id):
+        return []
+    item = graph.systems.get(change.id)
+    if item is None:
+        if change.op in ("create", "restore"):
+            return [graph.systems.missing(change.id) or "is not in the config, since none has been loaded"]
+        return []
+    if change.op == "retire":
+        return ["is still in the config; clear a field to take back what was written"]
+    if change.op == "create" and change.kind != item.kind:
+        return [f"its kind is {item.kind}, as the config says"]
+    fixed = change.set.keys() & {*item.fields, "name"}
+    return [f"{name} comes from the config; change it there" for name in sorted(fixed)]
+
+
 def _exists(graph, change, arriving):
     this = graph.get(change.id)
     if change.op == "create":
@@ -138,9 +160,9 @@ def _exists(graph, change, arriving):
 def _fits(graph, change):
     if change.op == "create":
         return []
-    this, problems = graph.get(change.id), []
+    this, fields, problems = graph.get(change.id), graph.fields(change.id), []
     for name, seen in change.expect.items():
-        now = this.fields.get(name)
+        now = fields.get(name)
         if not same(seen, now):
             problems.append(f"{name} is now {now!r}, not {seen!r}")
     if change.base > this.version:
@@ -174,6 +196,8 @@ def _ends(graph, after, cs):
 
 
 def _live(after, id, end, target_id):
+    if is_thing(target_id):
+        return [f"{id}: {end} cannot be {target_id}, which comes from the config"]
     target = after.get(target_id)
     if target is None:
         return [f"{id}: {end} {target_id} does not exist"]
@@ -189,7 +213,7 @@ def _status(graph, after, cs):
     content = edits_content(graph, cs)
     for change in cs.changes:
         before, status = graph.get(change.id), change.set.get("status")
-        if status == "certified" and before.owner is None:
+        if status == "certified" and graph.owner(change.id) is None:
             problems.append(f"{change.id}: has no owner, so it cannot be certified")
         if status == "reviewed":
             if not is_person(cs.by):
@@ -204,7 +228,7 @@ def _status(graph, after, cs):
                 if target and target.content_seq > cs.seen:
                     problems.append(f"{change.id}: it points at {target_id}, changed since log entry {cs.seen}")
     for id in sorted(touched(graph, cs)):
-        new, before = after.get(id), graph.get(id)
-        if new.status == "certified" and new.owner is None and before.owner is not None:
+        new = after.get(id)
+        if new.status == "certified" and after.owner(id) is None and graph.owner(id) is not None:
             problems.append(f"{id}: a certified object cannot be left with no owner")
     return problems

@@ -2,7 +2,7 @@
 
 import pytest
 
-from helpers import ANA, BO, BOT, CY, create, edit, link, restore, retire, submission
+from helpers import ANA, BO, BOT, CY, create, edit, link, restore, retire, submission, types
 from patchgraph.door import Door
 from patchgraph.people import Directory
 from patchgraph.records import Refused
@@ -114,7 +114,7 @@ def test_a_link_comes_back_when_both_ends_are_there(door):
 def test_a_link_to_a_type_that_has_left_stays_retired(door):
     door.submit(submission(restore("m:1", 3)), BO)
     door.submit(submission(retire("l:1", 1)), BO)
-    door.load({"type:other": "other"})
+    door.load(types({"type:other": "other"}))
     assert "type:hub is not in the vault" in refused(door.submit, submission(restore("l:1", 2)), BO)
 
 

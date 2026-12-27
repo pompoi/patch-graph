@@ -9,6 +9,7 @@ import sys
 from .door import Door
 from .people import EVERYONE, Directory
 from .records import Refused
+from .systems import read_config
 from .vault import read_manifest
 
 DONE, REFUSED, WRONG_USE = 0, 1, 2
@@ -77,6 +78,7 @@ def _parser():
     command("show", _show, "show an object as it is now", id="the object, such as 7f3a:12")
     command("history", _history, "list what happened to an object or a change set", id="7f3a:12 or cs:3")
     command("load", _load, "load the types in the data layer from dbt", file="dbt's target/manifest.json")
+    command("load-systems", _load_systems, "load the systems and datastores from a config", file="a JSON file")
     command("orphans", _orphans, "list objects whose owner has left, and who can hand them over")
     command("rebuild", _rebuild, "recompute the current graph from the log and repair any difference")
     return parser
@@ -147,22 +149,37 @@ def _show(args):
     view = _door(args).show(args.id)
     if view is None:
         raise Refused([f"{args.id} does not exist"])
-    this = view.object
-    state = "retired" if this.retired else this.status
-    parts = [this.id, this.kind, f"version {this.version}", state, this.owner and f"owned by {this.owner}"]
+    this, item = view.object, view.item
+    kind = this.kind if this else item.kind
+    if item and _renamed(item.id, item.name):
+        kind += f", now named {item.name}"
+    state = this and ("retired" if this.retired else this.status)
+    parts = [args.id, kind, this and f"version {this.version}", state, view.owner and f"owned by {view.owner}"]
     _print("  ".join(filter(None, parts)))
-    if this.is_link:
+    if this and this.is_link:
         _print(f"  from {this.from_} to {this.to}")
+    if view.within:
+        _print(f"  {'stored in' if item.kind == 'type' else 'part of'}: {view.within}")
+    if view.holds:
+        _print(f"  holds: {', '.join(view.holds)}")
     if view.gone:
         _print(f"  needs a new owner: {view.gone}")
     for reason in view.recheck:
         _print(f"  needs re-check: {reason}")
-    for name, value in sorted(this.fields.items()):
+    if view.missing and view.missing not in view.recheck:
+        _print(f"  {view.missing}")
+    for name, value in sorted(item.fields.items() if item else ()):
+        if name not in ("owner", "system"):
+            _print(f"  {name}: {_value(value)}  (from {'the vault' if item.kind == 'type' else 'the config'})")
+    for name, value in sorted(this.fields.items() if this else ()):
         if name not in ("status", "owner"):
-            _print(f"  {name}: {_value(value)}")
+            hidden = "  (not used, since the config gives it too)" if item and name in item.fields else ""
+            _print(f"  {name}: {_value(value)}{hidden}")
+    if this and item:
+        _print(f"  last edited by {this.author}")
     for link in view.links:
         name = view.names.get(link.to)
-        now = f", now named {name}" if name and link.to != f"type:{name}" else ""
+        now = f", now named {name}" if name and _renamed(link.to, name) else ""
         _print(f"  {link.kind} → {link.to}{now}  ({link.id})")
     _print(f"  seen: {view.seen}")
 
@@ -181,24 +198,43 @@ def _who(entry):
     return entry.by + (f" for {' and '.join(entry.for_)}" if entry.for_ else "")
 
 
+def _renamed(id, name):
+    return id.partition(":")[2] != name
+
+
 def _load(args):
     done = Door(args.db).load(_reading(args.file, read_manifest))
     _print(f"{done.count} types in the vault")
+    _report(done, "table", "a table", "dbt")
+
+
+def _load_systems(args):
+    done = Door(args.db).load_systems(_reading(args.file, read_config))
+    _print(f"{done.count} systems and datastores in the config")
+    _report(done, "name", "one", "the config")
+
+
+def _report(done, called, thing, place):
     for id, old, new in done.renamed:
         _print(f"renamed: {id}, from {old} to {new}")
+    for id in done.changed:
+        _print(f"changed: {id}")
     for id in done.new:
         _print(f"new: {id}")
     for id in done.back:
-        by_name = id == f"type:{done.names[id]}"  # nobody has said in dbt that it is the same type
-        doubt = "; if this is a different table, give it a graph_id of its own" if by_name else ""
-        _print(f"back: {id}, the table {done.names[id]}{doubt}")
+        name = done.names[id]
+        by_name = not _renamed(id, name)  # nobody has said that it is the same one
+        doubt = f"; if this is a different {called}, give it a graph_id of its own" if by_name else ""
+        _print(f"back: {id}, the {called} {name}{doubt}")
     for id in done.gone:
         _print(f"gone: {id}")
     for id, used_by in done.broken.items():
         _print(f"{done.problems[id]} (used by {', '.join(used_by)})")
     lost = [id for id in done.broken if id in done.gone]
     if lost and done.new:
-        _print(f"If a table was renamed, give it graph_id: {' or '.join(lost)} in dbt and load again.")
+        _print(f"If {thing} was renamed, give it graph_id: {' or '.join(lost)} in {place} and load again.")
+    if done.loose:
+        _print(f"in no listed datastore: {', '.join(done.loose)}")
 
 
 def _orphans(args):
@@ -209,7 +245,8 @@ def _orphans(args):
         _print("Every owner is here.")
     for orphan in orphans:
         who = " or ".join(sorted(orphan.speakers)) or "nobody"
-        _print(f"{orphan.object.id}  {orphan.object.kind}  {orphan.gone}, {who} can hand it over")
+        todo = "name another owner in the config" if orphan.in_config else f"{who} can hand it over"
+        _print(f"{orphan.id}  {orphan.kind}  {orphan.gone}, {todo}")
 
 
 def _rebuild(args):
