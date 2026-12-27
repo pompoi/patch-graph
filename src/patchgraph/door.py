@@ -15,6 +15,7 @@ class Outcome:
     event: str
     versions: dict[str, int] = field(default_factory=dict)  # after applying
     deciders: set[str] | None = None  # when proposed; None means any person
+    reasons: list[str] = field(default_factory=list)  # why it waits; empty when the writer asked
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,7 @@ class Waiting:
     change_set: ChangeSet
     deciders: set[str] | None
     outdated: list[str]  # why it no longer fits; empty when it does
+    versions: dict[str, int]  # the versions its objects are at now
 
 
 @dataclass(frozen=True)
@@ -50,9 +52,10 @@ class Door:
             graph = self.store.load()
             rules.check(graph, cs)
             self.store.add(cs)
-            if wait or rules.required(graph, cs):
+            reasons = rules.reasons(graph, cs)
+            if wait or reasons:
                 self.store.log("proposed", cs.id, by, at)
-                return Outcome(cs.id, "proposed", deciders=rules.deciders(graph, cs))
+                return Outcome(cs.id, "proposed", deciders=rules.deciders(graph, cs), reasons=reasons)
             return self._apply(graph, cs, by, at)
 
     def accept(self, id, by):
@@ -97,7 +100,8 @@ class Door:
             for cs in self.store.pending():
                 deciders = rules.deciders(graph, cs)
                 if by is None or _allowed(deciders, by):
-                    waiting.append(Waiting(cs, deciders, _problems(graph, cs)))
+                    versions = {c.id: graph.get(c.id).version for c in cs.changes if graph.get(c.id)}
+                    waiting.append(Waiting(cs, deciders, _problems(graph, cs), versions))
             return waiting
 
     def show(self, id):

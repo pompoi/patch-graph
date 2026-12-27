@@ -39,7 +39,33 @@ flowchart LR
 
 ## Status
 
-Design only. There is no code in this repository yet.
+The method and the record format are agreed. There is a [prototype of the write door](docs/superpowers/specs/2026-12-27-write-door-design.md), built to test the rules. It is not connected to anything real, and it trusts whatever name you give it.
+
+## Try the write door
+
+It needs Python 3.11 or later and nothing else. From a copy of this repository:
+
+```bash
+pip install -e .
+```
+
+Bo creates a metric and certifies it. Then Ana wants to change its filter:
+
+```bash
+patchgraph submit examples/1-create-metric.json --as person:bo
+patchgraph submit examples/2-certify.json --as person:bo
+patchgraph submit examples/3-tighten-filter.json --as person:ana
+```
+
+Ana does not own the metric, so her change waits. Bo looks at it and says yes:
+
+```bash
+patchgraph queue --as person:bo
+patchgraph accept cs:3 --as person:bo
+patchgraph history 7f3a:12
+```
+
+Everything is kept in `patchgraph.db` in the current folder. `patchgraph --help` lists the other commands. To run the tests, install `pytest` and run `python -m pytest`.
 
 ## Whiteboards
 

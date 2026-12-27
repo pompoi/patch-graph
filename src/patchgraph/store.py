@@ -154,7 +154,8 @@ class Store:
         for o in map(graph.get, sorted(ids)):
             self.db.execute(
                 "INSERT OR REPLACE INTO object VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (o.id, o.kind, o.from_, o.to, o.version, o.retired, _json(o.fields), o.author, o.content_seq, o.status_seq),
+                (o.id, o.kind, o.from_, o.to, o.version, o.retired)
+                + (_json(o.fields), o.author, o.content_seq, o.status_seq),
             )
 
     def forget(self, ids):

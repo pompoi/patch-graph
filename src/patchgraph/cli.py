@@ -1,0 +1,218 @@
+"""Try the write door from a terminal."""
+
+import argparse
+import json
+import os
+import sqlite3
+import sys
+
+from .door import Door
+from .records import Refused
+
+DONE, REFUSED, WRONG_USE = 0, 1, 2
+
+
+class WrongUse(Exception):
+    pass
+
+
+def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")  # a terminal that cannot show an arrow still works
+    args = _parser().parse_args(argv)
+    try:
+        args.run(args)
+    except Refused as refused:
+        for problem in refused.problems:
+            _error(f"refused: {problem}")
+        for id, now in refused.current.items():
+            _error(f"now: {id} is at version {now['version']}, {json.dumps(now['fields'], ensure_ascii=False)}")
+        return REFUSED
+    except WrongUse as wrong:
+        _error(str(wrong))
+        return WRONG_USE
+    except sqlite3.Error as error:
+        _error(f"cannot use {args.db}: {error}")
+        return WRONG_USE
+    return DONE
+
+
+def _parser():
+    parser = argparse.ArgumentParser(prog="patchgraph", description=__doc__)
+    parser.add_argument(
+        "--db",
+        default=os.environ.get("PATCHGRAPH_DB", "patchgraph.db"),
+        help="the graph file (default: $PATCHGRAPH_DB, or patchgraph.db)",
+    )
+    commands = parser.add_subparsers(required=True, metavar="command")
+
+    def command(name, run, help, by=None, reason=False, **positional):
+        sub = commands.add_parser(name, help=help, description=help)
+        for argument, text in positional.items():
+            sub.add_argument(argument, help=text)
+        if by:
+            sub.add_argument("--as", dest="by", required=by == "required", help="who you are, such as person:ana")
+        if reason:
+            sub.add_argument("--reason", required=True, help="why")
+        sub.set_defaults(run=run)
+        return sub
+
+    waiting = {"id": "the change set, such as cs:3"}
+    submit = command("submit", _submit, "send a change set", "required", file="a JSON file, or - for standard input")
+    submit.add_argument("--wait", action="store_true", help="hold it for a yes even if it could apply at once")
+    command("queue", _queue, "list what is waiting, with --as only what you can decide", "optional")
+    command("accept", _accept, "say yes to a waiting change set", "required", **waiting)
+    command("decline", _decline, "say no to a waiting change set", "required", True, **waiting)
+    command("withdraw", _withdraw, "take back your own waiting change set", "required", True, **waiting)
+    command("show", _show, "show an object as it is now", id="the object, such as 7f3a:12")
+    command("history", _history, "list what happened to an object or a change set", id="7f3a:12 or cs:3")
+    command("rebuild", _rebuild, "recompute the current graph from the log and repair any difference")
+    return parser
+
+
+def _submit(args):
+    submission = _read(args.file)
+    done = Door(args.db).submit(submission, args.by, wait=args.wait)
+    if done.event == "applied":
+        return _applied(done)
+    who = " or ".join(sorted(done.deciders)) if done.deciders else "any person"
+    _print(f"{done.change_set} proposed: {'; '.join(done.reasons) or f'waiting for {who}, as asked'}")
+
+
+def _accept(args):
+    _applied(_door(args).accept(args.id, args.by))
+
+
+def _decline(args):
+    _print(f"{_door(args).decline(args.id, args.by, args.reason).change_set} rejected")
+
+
+def _withdraw(args):
+    _print(f"{_door(args).withdraw(args.id, args.by, args.reason).change_set} rejected")
+
+
+def _queue(args):
+    waiting = _door(args).queue(args.by)
+    if not waiting:
+        _print("Nothing is waiting.")
+    for item in waiting:
+        cs = item.change_set
+        _print(f"{cs.id}  {cs.by}  {_value(cs.reason)}")
+        indent = " " * (len(cs.id) + 2)
+        for change in cs.changes:
+            for line in _change(change):
+                _print(indent + line)
+            now = item.versions.get(change.id)
+            if change.base and change.base != now:
+                _print(f"{indent}{change.id}  written against version {change.base}, now {now}")
+        for problem in item.outdated:
+            _print(f"{indent}outdated: {problem}")
+
+
+def _change(change):
+    if change.op == "set":
+        return [f"{change.id}  {name}: {_value(change.expect[name])} → {_value(new)}" for name, new in change.set.items()]
+    if change.op == "retire":
+        successor = change.set.get("successor")
+        return [f"{change.id}  retire" + (f", succeeded by {successor}" if successor else "")]
+    ends = f" from {change.from_} to {change.to}" if change.from_ else ""
+    fields = [f"{change.id}  {name}: null → {_value(new)}" for name, new in change.set.items()]
+    return [f"{change.id}  create {change.kind}{ends}", *fields]
+
+
+def _show(args):
+    view = _door(args).show(args.id)
+    if view is None:
+        raise Refused([f"{args.id} does not exist"])
+    this = view.object
+    state = "retired" if this.retired else this.status
+    parts = [this.id, this.kind, f"version {this.version}", state, this.owner and f"owned by {this.owner}"]
+    _print("  ".join(filter(None, parts)))
+    if this.is_link:
+        _print(f"  from {this.from_} to {this.to}")
+    for reason in view.recheck:
+        _print(f"  needs re-check: {reason}")
+    for name, value in sorted(this.fields.items()):
+        if name not in ("status", "owner"):
+            _print(f"  {name}: {_value(value)}")
+    for link in view.links:
+        _print(f"  {link.kind} → {link.to}  ({link.id})")
+
+
+def _history(args):
+    door = _door(args)
+    entries = door.history(args.id)
+    if not entries:
+        raise Refused([f"nothing is known about {args.id}"])
+    for entry in entries:
+        reason = entry.reason or door.store.change_set(entry.change_set).reason
+        _print(f"{entry.seq}  {entry.at}  {entry.change_set}  {entry.event}  {entry.by}  {_value(reason)}")
+
+
+def _rebuild(args):
+    wrong = _door(args).rebuild()
+    _print(f"Repaired from the log: {', '.join(wrong)}" if wrong else "The current graph matches the log.")
+
+
+def _applied(done):
+    versions = ", ".join(f"{id} is now version {version}" for id, version in done.versions.items())
+    _print(f"{done.change_set} applied, {versions}")
+
+
+def _door(args):
+    if not os.path.exists(args.db):
+        raise WrongUse(f"no graph at {args.db}; submit a change set to start one")
+    return Door(args.db)
+
+
+def _read(path):
+    try:
+        if path == "-":
+            text = sys.stdin.read()
+        else:
+            with open(path, encoding="utf-8-sig") as file:
+                text = file.read()
+    except OSError as error:
+        raise WrongUse(f"cannot read {path}: {error.strerror}") from None
+    except UnicodeDecodeError:
+        raise Refused([f"{path} is not UTF-8 text"]) from None
+    try:
+        return json.loads(text, object_pairs_hook=_no_repeats, parse_constant=_no_constant)
+    except RecursionError:
+        raise Refused([f"{path} is nested too deeply"]) from None
+    except ValueError as error:
+        raise Refused([f"{path} is not valid JSON: {error}"]) from None
+
+
+def _no_repeats(pairs):
+    names = [name for name, _ in pairs]
+    for name in names:
+        if names.count(name) > 1:
+            raise ValueError(f"{name!r} appears twice in the same object")
+    return dict(pairs)
+
+
+def _no_constant(name):
+    raise ValueError(f"{name} is not a JSON number")
+
+
+def _value(value):
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _clean(text):
+    """Show control and direction characters as codes, so that text cannot pose as something else."""
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in text)
+
+
+def _print(text):
+    print(_clean(text))
+
+
+def _error(text):
+    print(_clean(text), file=sys.stderr)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

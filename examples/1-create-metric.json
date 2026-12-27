@@ -1,0 +1,24 @@
+{
+  "reason": "Define active customers",
+  "schema": "3",
+  "changes": [
+    {
+      "id": "7f3a:12",
+      "op": "create",
+      "kind": "metric",
+      "set": {
+        "name": "Active customers",
+        "owner": "person:bo",
+        "target.filter": "recordings_30d > 0"
+      }
+    },
+    {
+      "id": "7f3a:13",
+      "op": "create",
+      "kind": "link:uses",
+      "from": "7f3a:12",
+      "to": "type:hub_customer",
+      "set": {}
+    }
+  ]
+}

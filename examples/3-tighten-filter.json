@@ -1,0 +1,13 @@
+{
+  "reason": "Align with the four-week reporting cycle",
+  "schema": "3",
+  "changes": [
+    {
+      "id": "7f3a:12",
+      "op": "set",
+      "base": 2,
+      "set": { "target.filter": "recordings_28d > 0" },
+      "expect": { "target.filter": "recordings_30d > 0" }
+    }
+  ]
+}

@@ -1,0 +1,137 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from helpers import ANA, BO, BOT, create, edit, retire, submission
+from patchgraph.cli import main
+
+EXAMPLES = Path(__file__).parent.parent / "examples"
+CREATE, CERTIFY, TIGHTEN = (str(p) for p in sorted(EXAMPLES.glob("*.json")))
+
+
+@pytest.fixture
+def run(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("PATCHGRAPH_DB", str(tmp_path / "graph.db"))
+
+    def run(*args, code=0):
+        try:
+            got = main([str(a) for a in args])
+        except SystemExit as stop:
+            got = stop.code
+        out, err = capsys.readouterr()
+        assert got == code, out + err
+        assert "Traceback" not in err
+        return out if code == 0 else err
+
+    return run
+
+
+@pytest.fixture
+def send(run, tmp_path):
+    def send(*changes, by=ANA, code=0, wait=False, reason="because"):
+        path = tmp_path / "sent.json"
+        path.write_text(json.dumps(submission(*changes, reason=reason)))
+        return run("submit", path, "--as", by, *(["--wait"] if wait else []), code=code)
+
+    return send
+
+
+def certified(run):
+    run("submit", CREATE, "--as", BO)
+    run("submit", CERTIFY, "--as", BO)
+
+
+def test_the_examples_tell_the_story_in_the_readme(run):
+    assert run("submit", CREATE, "--as", BO) == "cs:1 applied, 7f3a:12 is now version 1, 7f3a:13 is now version 1\n"
+    assert run("submit", CERTIFY, "--as", BO) == "cs:2 applied, 7f3a:12 is now version 2\n"
+    assert run("submit", TIGHTEN, "--as", ANA) == "cs:3 proposed: 7f3a:12 is certified and owned by person:bo\n"
+    assert run("queue", "--as", BO) == (
+        'cs:3  person:ana  "Align with the four-week reporting cycle"\n'
+        '      7f3a:12  target.filter: "recordings_30d > 0" → "recordings_28d > 0"\n'
+    )
+    assert run("accept", "cs:3", "--as", BO) == "cs:3 applied, 7f3a:12 is now version 3\n"
+    shown = run("show", "7f3a:12")
+    assert "metric" in shown and "version 3" in shown and "certified" in shown and '"recordings_28d > 0"' in shown
+    assert "type:hub_customer" in shown
+    history = run("history", "7f3a:12").splitlines()
+    assert len(history) == 4 and "proposed" in history[2] and "applied" in history[3] and BO in history[3]
+    assert run("rebuild") == "The current graph matches the log.\n"
+
+
+def test_decline_and_withdraw(run):
+    certified(run)
+    run("submit", TIGHTEN, "--as", ANA)
+    assert run("decline", "cs:3", "--as", BO, "--reason", "not now") == "cs:3 rejected\n"
+    run("submit", TIGHTEN, "--as", ANA)
+    assert run("withdraw", "cs:4", "--as", ANA, "--reason", "oops") == "cs:4 rejected\n"
+    assert run("queue") == "Nothing is waiting.\n"
+    assert "not now" in run("history", "cs:3")
+
+
+def test_why_it_waits(run, send):
+    run("submit", CREATE, "--as", BO)
+    assert "only its owner, person:bo, can certify 7f3a:12" in run("submit", CERTIFY, "--as", ANA)
+    assert send(create("m:1"), by=BOT, wait=True) == "cs:3 proposed: waiting for any person, as asked\n"
+    asked = send(edit("7f3a:12", 1, {"note": 1}, {"note": None}), wait=True)
+    assert asked == "cs:4 proposed: waiting for person:bo, as asked\n"
+
+
+def test_a_refusal_shows_what_is_there_now(run, send):
+    certified(run)
+    text = send(edit("7f3a:12", 2, {"name": "x"}, {"name": "old"}), code=1)
+    assert text.startswith("refused: 7f3a:12: name is now 'Active customers'")
+    assert "version 2" in text
+
+
+def test_the_queue_says_what_changed_since_and_what_no_longer_fits(run, send):
+    certified(run)
+    run("submit", TIGHTEN, "--as", ANA)
+    send(edit("7f3a:12", 2, {"name": "x"}, {"name": "Active customers"}), by=BO)
+    assert "written against version 2, now 3" in run("queue") and "outdated" not in run("queue")
+    send(edit("7f3a:12", 3, {"target.filter": "y"}, {"target.filter": "recordings_30d > 0"}), by=BO)
+    assert "outdated: 7f3a:12: target.filter is now 'y'" in run("queue")
+
+
+def test_the_queue_shows_every_kind_of_change(run, send):
+    run("submit", CREATE, "--as", BO)
+    send(create("m:1", name="a"), retire("7f3a:13", 1), by=BOT, wait=True)
+    send(retire("7f3a:12", 1, None), by=BOT, wait=True)
+    text = run("queue")
+    assert "m:1  create metric" in text and 'name: null → "a"' in text
+    assert "7f3a:13  retire" in text and "7f3a:12  retire" in text
+
+
+def test_text_from_a_writer_cannot_disguise_itself(run, send):
+    send(create("m:1", name="a\x1b[2Kb\u202e"), by=BOT, wait=True, reason="fine\nm:1  retire")
+    text = run("queue")
+    assert "\x1b" not in text and "\u202e" not in text and "\nm:1  retire" not in text
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["", "{", '{"reason": "a", "reason": "b"}', '{"x": NaN}', "[" * 100_000, '"\\ud800"', "[1, 2]"],
+)
+def test_broken_files_are_explained(run, tmp_path, content):
+    path = tmp_path / "bad.json"
+    path.write_text(content)
+    assert len(run("submit", path, "--as", ANA, code=1).splitlines()) == 1
+
+
+def test_wrong_use(run, tmp_path, monkeypatch):
+    assert "no-such.json" in run("submit", tmp_path / "no-such.json", "--as", ANA, code=2)
+    assert "--as" in run("submit", CREATE, code=2)
+    for args in (["show", "m:1"], ["queue"], ["history", "m:1"], ["rebuild"], ["accept", "cs:1", "--as", BO]):
+        assert "no graph at" in run(*args, code=2)
+    assert not (tmp_path / "graph.db").exists()
+    (tmp_path / "graph.db").write_text("this is not a database, it is a shopping list" * 30)
+    assert "graph.db" in run("queue", code=2)
+    monkeypatch.setenv("PATCHGRAPH_DB", str(tmp_path / "nowhere" / "graph.db"))
+    assert "nowhere" in run("submit", CREATE, "--as", BO, code=2)
+
+
+def test_asking_for_something_that_is_not_there(run):
+    run("submit", CREATE, "--as", BO)
+    assert "m:9" in run("show", "m:9", code=1)
+    assert "m:9" in run("history", "m:9", code=1)
+    assert "cs:9" in run("history", "cs:9", code=1)

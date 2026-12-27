@@ -33,16 +33,26 @@ def check(graph, cs):
 
 def required(graph, cs):
     """The owners, other than the author, whose yes the change set needs."""
-    owners = set()
-    for id in touched(graph, cs):
+    return {owner for owner, _ in _yeses(graph, cs)}
+
+
+def reasons(graph, cs):
+    """Why a change set has to wait. Empty when nothing requires it."""
+    return [reason for _, reason in _yeses(graph, cs)]
+
+
+def _yeses(graph, cs):
+    certifies = {change.id for change in cs.changes if change.set.get("status") == "certified"}
+    found = []
+    for id in sorted(touched(graph, cs)):
         before = graph.get(id)
-        if before and before.status == "certified":
-            owners.add(before.owner)
-    for change in cs.changes:
-        before = graph.get(change.id)
-        if before and change.set.get("status") == "certified":
-            owners.add(before.owner)
-    return owners - {cs.by}
+        if before is None or before.owner == cs.by:
+            continue
+        if before.status == "certified":
+            found.append((before.owner, f"{id} is certified and owned by {before.owner}"))
+        elif id in certifies:
+            found.append((before.owner, f"only its owner, {before.owner}, can certify {id}"))
+    return found
 
 
 def deciders(graph, cs):
