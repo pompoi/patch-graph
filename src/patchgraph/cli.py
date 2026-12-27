@@ -145,6 +145,7 @@ def _show(args):
             _print(f"  {name}: {_value(value)}")
     for link in view.links:
         _print(f"  {link.kind} → {link.to}  ({link.id})")
+    _print(f"  seen: {view.seen}")
 
 
 def _history(args):

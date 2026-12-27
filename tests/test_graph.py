@@ -72,6 +72,18 @@ def test_marking_reviewed_does_not_make_the_reviewer_the_author():
     assert (graph.get("m:1").author, graph.get("m:1").version) == (ANA, 2)
 
 
+def test_editors_are_remembered_until_the_next_review():
+    graph = build(
+        change_set(create("m:1", name="a")),
+        change_set(edit("m:1", 1, {"name": "b"}, {"name": "a"}), by="agent:claude"),
+    )
+    assert graph.get("m:1").editors == {ANA, "agent:claude"}
+    apply(graph, status("m:1", 2, "reviewed", "draft"), 3)
+    assert (graph.get("m:1").editors, graph.get("m:1").author) == (frozenset(), "agent:claude")
+    apply(graph, change_set(edit("m:1", 3, {"name": "c"}, {"name": "b"}), by=BO), 4)
+    assert graph.get("m:1").editors == {BO}
+
+
 def test_retiring_keeps_the_object_and_names_its_successor():
     graph = build(change_set(create("m:1")), change_set(create("m:2")), change_set(retire("m:1", 1, "m:2")))
     assert graph.get("m:1").retired and graph.get("m:1").fields["successor"] == "m:2"

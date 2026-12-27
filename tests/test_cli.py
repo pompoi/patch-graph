@@ -53,7 +53,7 @@ def test_the_examples_tell_the_story_in_the_readme(run):
     assert run("accept", "cs:3", "--as", BO) == "cs:3 applied, 7f3a:12 is now version 3\n"
     shown = run("show", "7f3a:12")
     assert "metric" in shown and "version 3" in shown and "certified" in shown and '"recordings_28d > 0"' in shown
-    assert "type:hub_customer" in shown
+    assert "type:hub_customer" in shown and "seen: 4" in shown
     history = run("history", "7f3a:12").splitlines()
     assert len(history) == 4 and "proposed" in history[2] and "applied" in history[3] and BO in history[3]
     assert run("rebuild") == "The current graph matches the log.\n"
@@ -95,6 +95,9 @@ def test_the_queue_says_what_changed_since_and_what_no_longer_fits(run, send):
 
 def test_the_queue_shows_every_kind_of_change(run, send):
     run("submit", CREATE, "--as", BO)
+    assert "only its owner, person:bo, can retire 7f3a:12" in send(retire("7f3a:12", 1), by=BOT)
+    take = edit("7f3a:12", 1, {"owner": ANA}, {"owner": BO})
+    assert "only its owner, person:bo, can hand 7f3a:12 over" in send(take)
     send(create("m:1", name="a"), retire("7f3a:13", 1), by=BOT, wait=True)
     send(retire("7f3a:12", 1, None), by=BOT, wait=True)
     text = run("queue")

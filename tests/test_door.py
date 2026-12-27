@@ -214,12 +214,39 @@ def test_history_of_an_object_includes_its_links_and_what_was_declined(door):
 
 def test_show_gives_links_and_recheck(door):
     door.submit(submission(create("t:1", name="x"), link("l:1", "m:1", "t:1")), BO)
-    door.submit(submission(edit("m:1", 3, {"status": "certified"}, {"status": "certified"})), BO)
+    door.submit(submission(edit("m:1", 3, {"status": "certified"}, {"status": "certified"}), seen=3), BO)
     assert door.show("m:1").recheck == []
     door.submit(submission(edit("t:1", 1, {"name": "y"}, {"name": "x"})), ANA)
     shown = door.show("m:1")
     assert [link.to for link in shown.links] == ["t:1"] and shown.recheck == ["t:1 has changed"]
     assert shown.object.status == "certified"
+
+
+def test_a_waiting_certification_goes_out_of_date_when_a_target_changes(door):
+    door.submit(submission(create("t:1", name="x"), create("m:2", owner=BO), link("l:2", "m:2", "t:1")), ANA)
+    held = door.submit(submission(edit("m:2", 1, {"status": "certified"}, {"status": "draft"}), seen=3), BOT).change_set
+    door.submit(submission(edit("t:1", 1, {"name": "y"}, {"name": "x"})), ANA)
+    assert "t:1" in door.queue()[0].outdated[0]
+    assert "t:1" in refused(door.accept, held, BO)
+
+
+def test_nobody_has_seen_the_future(door):
+    assert "log entry 2" in refused(door.submit, submission(create("m:2"), seen=3), ANA)
+    assert door.submit(submission(create("m:2"), seen=2), ANA).event == "applied"
+
+
+def test_seen_is_kept_and_show_says_where_the_log_is(door):
+    assert door.show("m:1").seen == 2
+    door.submit(submission(create("m:2"), seen=2), ANA)
+    assert door.store.change_set("cs:3").seen == 2 and door.show("m:1").seen == 3
+
+
+def test_a_file_from_an_earlier_version_is_named_as_such(tmp_path):
+    path = tmp_path / "old.db"
+    with sqlite3.connect(path) as db:
+        db.execute('CREATE TABLE change_set (id TEXT PRIMARY KEY, "by" TEXT)')
+    with pytest.raises(sqlite3.DatabaseError, match="earlier version"):
+        Door(path)
 
 
 def test_rebuild_repairs_a_damaged_current_state(door):

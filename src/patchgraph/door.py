@@ -31,6 +31,7 @@ class View:
     object: Object
     links: list[Object]
     recheck: list[str]
+    seen: int  # the last log entry this view takes in; name it as `seen` when reviewing or certifying
 
 
 def now():
@@ -49,6 +50,9 @@ class Door:
         with self.store.write():
             at = self.clock()
             cs = parse(submission, id=self.store.next_change_set_id(), by=by, via=via, at=at)
+            last = self.store.last_seq()
+            if cs.seen is not None and cs.seen > last:
+                raise Refused([f"the log ends at log entry {last}, so nobody has seen entry {cs.seen}"])
             graph = self.store.load()
             rules.check(graph, cs)
             self.store.add(cs)
@@ -106,9 +110,9 @@ class Door:
 
     def show(self, id):
         with self.store.read():
-            graph = self.store.load()
+            graph, last = self.store.load(), self.store.last_seq()
         this = graph.get(id)
-        return this and View(this, sorted(graph.links_from(id), key=lambda link: link.id), recheck(graph, id))
+        return this and View(this, sorted(graph.links_from(id), key=lambda link: link.id), recheck(graph, id), last)
 
     def history(self, id):
         """Log entries for a change set, or for an object and the links that start from it."""

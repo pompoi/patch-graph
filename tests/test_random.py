@@ -1,7 +1,7 @@
 """Thousands of random writes, checked without using the door's own rules."""
 
 import random
-from collections import Counter
+from collections import Counter, defaultdict
 
 import pytest
 
@@ -40,10 +40,13 @@ class Writer:
         if way < 0.29:
             return retire(this.id, base, pick.choice([None, pick.choice(things).id]))
         name, value = pick.choice(
-            [("name", pick.randint(0, 3)), ("unit", pick.choice([None, "kg", True, 1])), ("owner", pick.choice(PEOPLE))]
-            + [("status", s) for s in ("draft", "reviewed", "reviewed", "reviewed", "certified", "certified", "certified")]
+            [("name", pick.randint(0, 3)), ("unit", pick.choice([None, "kg", True, 1]))]
+            + [("owner", pick.choice(PEOPLE))]
+            + [("status", s) for s in ["draft"] + ["reviewed"] * 3 + ["certified"] * 3]
         )
         seen = this.fields.get(name) if pick.random() < 0.95 else "stale"
+        if seen == value and type(seen) is type(value) and name != "status":
+            value = "other"
         return edit(this.id, base, {name: value}, {name: seen})
 
 
@@ -68,10 +71,24 @@ def replay(door):
     return clean, retired
 
 
+def changed_after(door, seen, before):
+    """Objects whose content changed in log entries after `seen`, worked out from the log alone."""
+    found, starts = set(), {}
+    for entry in door.store.entries():
+        if entry.event != "applied" or entry.seq >= before:
+            continue
+        for change in door.store.change_set(entry.change_set).changes:
+            if change.op == "create":
+                starts[change.id] = change.from_
+            if entry.seq > seen and (change.op != "set" or set(change.set) != {"status"}):
+                found |= {change.id, starts[change.id]} - {None}
+    return found
+
+
 @pytest.mark.parametrize("seed", range(12))
 def test_random_writes_keep_every_promise(tmp_path, seed):
     door, writer, tally = Door(tmp_path / "graph.db"), Writer(seed), Counter()
-    pick = writer.random
+    pick, editors = writer.random, defaultdict(set)
 
     for _ in range(STEPS):
         before, entries = door.store.load().objects, len(door.store.entries())
@@ -89,7 +106,8 @@ def test_random_writes_keep_every_promise(tmp_path, seed):
                     done = door.withdraw(held.change_set.id, held.change_set.by, "never mind")
             else:
                 changes = {c["id"]: c for c in (writer.change(before) for _ in range(pick.choice([1, 1, 1, 2, 3])))}
-                done = door.submit(submission(*changes.values()), actor, wait=pick.random() < 0.05)
+                seen = max(0, entries - pick.choice([0, 0, 0, 0, 5, 40]))
+                done = door.submit(submission(*changes.values(), seen=seen), actor, wait=pick.random() < 0.05)
             tally[done.event] += 1
         except Refused:
             tally["refused"] += 1
@@ -101,7 +119,8 @@ def test_random_writes_keep_every_promise(tmp_path, seed):
         if last.event != "applied":
             assert after == before
             continue
-        behind = {last.by, door.store.change_set(last.change_set).by}  # who said yes: the decider and the author
+        cs = door.store.change_set(last.change_set)
+        behind = {last.by, cs.by}  # who said yes: the decider and the author
         for id, old in before.items():
             changed = content(before, id) != content(after, id)
             if old.status == "certified":
@@ -111,8 +130,26 @@ def test_random_writes_keep_every_promise(tmp_path, seed):
                 assert old.owner in behind, f"{id} certified without its owner"
             if old.status == "reviewed" and changed and after[id].status == "reviewed":
                 raise AssertionError(f"{id} was edited and stayed reviewed")
+            if old.owner and not old.retired and (after[id].owner != old.owner or after[id].retired):
+                assert old.owner in behind, f"{id} handed over or retired without its owner"
             assert after[id].version - old.version in (0, 1)
             assert not old.retired or after[id] == old
+
+        for change in cs.changes:
+            if change.set.get("status") in ("reviewed", "certified"):
+                pointed_at = {o.to for o in after.values() if o.from_ == change.id and not o.retired}
+                unseen = changed_after(door, cs.seen, before=last.seq)
+                assert not pointed_at & unseen, f"{change.id} vouched for something changed unseen"
+            if change.set.get("status") == "reviewed":
+                assert cs.by not in editors[change.id], f"{change.id} reviewed by one of its editors"
+        for change in cs.changes:
+            starts = after[change.id].from_
+            for id in {change.id, starts} - {None}:
+                if change.op != "set" or set(change.set) != {"status"}:
+                    editors[id].add(cs.by)
+        for change in cs.changes:
+            if change.set.get("status") in ("reviewed", "certified"):
+                editors[change.id].clear()
 
     fields, retired = replay(door)
     now = door.store.load().objects

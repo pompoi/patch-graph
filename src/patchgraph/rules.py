@@ -4,7 +4,7 @@ Pure functions over the current graph. They follow docs/02-record-format.md.
 """
 
 from .graph import apply, edits_content, touched
-from .records import Refused, is_person, same
+from .records import VOUCHED, Refused, is_person, same
 
 
 def check(graph, cs):
@@ -42,16 +42,21 @@ def reasons(graph, cs):
 
 
 def _yeses(graph, cs):
-    certifies = {change.id for change in cs.changes if change.set.get("status") == "certified"}
+    changes = {change.id: change for change in cs.changes}
     found = []
     for id in sorted(touched(graph, cs)):
-        before = graph.get(id)
-        if before is None or before.owner == cs.by:
+        before, change = graph.get(id), changes.get(id)
+        if before is None or before.owner in (None, cs.by):
             continue
+        only = f"only its owner, {before.owner}, can"
         if before.status == "certified":
             found.append((before.owner, f"{id} is certified and owned by {before.owner}"))
-        elif id in certifies and before.owner:  # with no owner, `check` refuses it
-            found.append((before.owner, f"only its owner, {before.owner}, can certify {id}"))
+        elif change and change.op == "retire":
+            found.append((before.owner, f"{only} retire {id}"))
+        elif change and "owner" in change.set:
+            found.append((before.owner, f"{only} hand {id} over"))
+        elif change and change.set.get("status") == "certified":
+            found.append((before.owner, f"{only} certify {id}"))
     return found
 
 
@@ -103,7 +108,7 @@ def _fits(graph, change):
 
 
 def _speaks_for_whole(change):
-    return change.op == "retire" or change.set.get("status") in ("reviewed", "certified")
+    return change.op == "retire" or change.set.get("status") in VOUCHED
 
 
 def _ends(graph, after, cs):
@@ -142,8 +147,13 @@ def _status(graph, after, cs):
                 problems.append(f"{change.id}: only a person can mark it reviewed")
             if change.id in content:
                 problems.append(f"{change.id}: a review cannot also edit the object")
-            elif before.author == cs.by:
-                problems.append(f"{change.id}: {cs.by} made the last edit, so someone else has to review it")
+            elif cs.by in before.editors | {before.author}:
+                problems.append(f"{change.id}: {cs.by} has edited it, so someone else has to review it")
+        if status in VOUCHED:
+            for target_id in sorted({link.to for link in after.links_from(change.id)}):
+                target = graph.get(target_id)
+                if target and target.content_seq > cs.seen:
+                    problems.append(f"{change.id}: it points at {target_id}, changed since log entry {cs.seen}")
     for id in sorted(touched(graph, cs)):
         new, before = after.get(id), graph.get(id)
         if new.status == "certified" and new.owner is None and before.owner is not None:

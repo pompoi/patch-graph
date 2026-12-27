@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass, field
 
 STATUSES = ("draft", "reviewed", "certified")
+VOUCHED = ("reviewed", "certified")  # someone stands behind the object as it is
 OPS = ("create", "set", "retire")
 VIAS = ("ui", "mcp", "cli", "harvest")
 FIXED = ("id", "kind", "from", "to")  # part of what an object is, not fields
@@ -18,7 +19,7 @@ RESERVED = ("type:", "person:", "agent:", "cs:")
 ID = re.compile(r"[^\s:]+:\S+")
 FIELD_NAME = re.compile(r"\S+")
 
-SUBMISSION_KEYS = {"reason", "schema", "changes"}
+SUBMISSION_KEYS = {"reason", "schema", "seen", "changes"}
 CHANGE_KEYS = {
     "create": {"id", "op", "kind", "from", "to", "set"},
     "set": {"id", "op", "base", "set", "expect"},
@@ -58,6 +59,7 @@ class ChangeSet:
     at: str
     reason: str
     schema: str
+    seen: int | None  # the last log entry its author had read
     changes: tuple[Change, ...]
 
 
@@ -97,11 +99,15 @@ def parse(submission, *, id, by, via, at):
         if not isinstance(value, str) or not value.strip():
             problems.append(f"{key} is required and must be text")
 
+    seen = submission.get("seen")
+    if seen is not None and (not isinstance(seen, int) or isinstance(seen, bool) or seen < 0):
+        problems.append("seen must be the number of the last log entry you had read")
+
     raw = submission.get("changes")
     if not isinstance(raw, list) or not raw:
         problems.append("changes must be a list with at least one change")
         raw = []
-    seen = set()
+    ids = set()
     for place, change in enumerate(raw, start=1):
         if not isinstance(change, dict):
             problems.append(f"change {place} must be an object")
@@ -109,10 +115,13 @@ def parse(submission, *, id, by, via, at):
         name = change.get("id")
         label = name if isinstance(name, str) and name else f"change {place}"
         problems += [f"{label}: {problem}" for problem in _change_problems(change)]
+        if seen is None and _vouches(change):
+            status = change["set"]["status"]
+            problems.append(f"{label}: setting it to {status} needs seen, the last log entry you had read")
         if isinstance(name, str):
-            if name in seen:
+            if name in ids:
                 problems.append(f"{name}: more than one change to the same object")
-            seen.add(name)
+            ids.add(name)
 
     if problems:
         raise Refused(problems)
@@ -123,6 +132,7 @@ def parse(submission, *, id, by, via, at):
         at=at,
         reason=submission["reason"],
         schema=submission["schema"],
+        seen=seen,
         changes=tuple(_change(change) for change in raw),
     )
 
@@ -169,6 +179,10 @@ def _change_problems(change):
             problems.append("base must be the version the change was written against")
         for name in sorted(fields["set"].keys() - fields["expect"].keys(), key=str):
             problems.append(f"expect must name {name}, since set does")
+        for name in fields["set"].keys() & fields["expect"].keys():
+            again = name == "status" and fields["set"][name] in VOUCHED  # clears "needs re-check"
+            if same(fields["set"][name], fields["expect"][name]) and not again:
+                problems.append(f"{name}: set and expect are the same, so nothing would change")
 
     if op == "set":
         if not fields["set"]:
@@ -178,6 +192,11 @@ def _change_problems(change):
     if op == "retire" and fields["set"].keys() - {"successor"}:
         problems.append("retire can only set successor")
     return problems
+
+
+def _vouches(change):
+    fields = change.get("set")
+    return isinstance(fields, dict) and fields.get("status") in VOUCHED
 
 
 def _create_problems(change, fields):

@@ -17,3 +17,8 @@ Newest last. Times are Europe/Copenhagen.
 | 11 | 2026-12-27 15:40 | "Needs re-check" is a computed flag beside the status | A vault change should not remove the owner's protection from everything built on it |
 | 12 | 2026-12-27 15:40 | A link counts as part of the object it starts from, and the owner is a field on the object | Otherwise a certified metric could be repointed or given a new owner without its owner's yes |
 | 13 | 2026-12-27 15:40 | A waiting change set needs one owner's yes; one that needs more is refused and split | Simplest rule that works; approval by several owners can be added later |
+| 14 | 2026-12-27 16:52 | Changing the owner of an object that has one always needs that owner's yes, whatever its status. Adds to 8 | Otherwise anyone could take over a draft and certify it |
+| 15 | 2026-12-27 16:52 | Retiring an object that has an owner always needs that owner's yes. Adds to 8 | A retired object takes no more changes, so a mistake cannot be undone |
+| 16 | 2026-12-27 16:52 | A change set says how far into the log its author had read (`seen`), and a review or certification fails if something the object points at has changed since | `base` covers the object and its links, not what they point at |
+| 17 | 2026-12-27 16:52 | Nobody who has edited an object since it was last reviewed or certified can review it, and an edit that changes nothing is refused | Otherwise a trivial edit by someone else lets the author review their own work |
+| 18 | 2026-12-27 16:52 | Whoever last edited the content cannot review it, but setting a status is not an edit | Otherwise a reviewer could never clear "needs re-check" |

@@ -57,13 +57,13 @@ The door needs an answer to each of these. They are choices made for the prototy
 | Can a new object start as certified? | No. It starts as draft, and a second change set certifies it |
 | Whose yes counts when a writer asked to wait and no yes is required? | Any owner of an object it touches, or any person if none has an owner |
 | Does a status change count as "something changed" for objects that point there? | No, only edits to content do |
-| Who "wrote the current version" for the review rule? | Whoever last edited the content. Marking an object reviewed is not writing it |
+| Can a review also edit the object? | No. The edit and the review are two change sets |
 
 ## What it found
 
-All seven things hold for the rules as written. The rules themselves have these weak spots, each reproduced with the prototype. Nothing here has been changed in the record format.
+All seven things held for the rules as first written, but the rules themselves had these weak spots, each reproduced with the prototype. All five suggestions were adopted the same day, as decisions 14 to 18, and the prototype follows them.
 
-| # | What can happen today | Why | Suggested rule |
+| # | What could happen | Why | Suggested rule |
 |---|---|---|---|
 | 1 | Ana makes herself the owner of Bo's draft or reviewed metric, then certifies it | Only certified objects wait, and ownership is a field like any other | Changing the owner of an object that has one always needs that owner's yes |
 | 2 | Anyone, agents included, retires a reviewed metric that Bo owns, and nothing can bring it back | Same, and a retired object takes no more changes | Retiring an object that has an owner always needs that owner's yes |

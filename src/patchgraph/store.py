@@ -12,10 +12,12 @@ from dataclasses import dataclass
 from .graph import Graph, Object
 from .records import Change, ChangeSet
 
+LAYOUT = 2  # raised whenever the tables change
+
 TABLES = """
 CREATE TABLE IF NOT EXISTS change_set (
   id TEXT PRIMARY KEY, "by" TEXT NOT NULL, via TEXT NOT NULL, at TEXT NOT NULL,
-  reason TEXT NOT NULL, schema TEXT NOT NULL
+  reason TEXT NOT NULL, schema TEXT NOT NULL, seen INTEGER
 );
 CREATE TABLE IF NOT EXISTS change (
   change_set TEXT NOT NULL REFERENCES change_set (id), place INTEGER NOT NULL,
@@ -31,7 +33,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_proposal ON log (change_set) WHERE event =
 CREATE UNIQUE INDEX IF NOT EXISTS one_outcome ON log (change_set) WHERE event <> 'proposed';
 CREATE TABLE IF NOT EXISTS object (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, "from" TEXT, "to" TEXT, version INTEGER NOT NULL,
-  retired INTEGER NOT NULL, fields TEXT NOT NULL, author TEXT NOT NULL,
+  retired INTEGER NOT NULL, fields TEXT NOT NULL, author TEXT NOT NULL, editors TEXT NOT NULL,
   content_seq INTEGER NOT NULL, status_seq INTEGER NOT NULL
 );
 """
@@ -57,6 +59,10 @@ class Store:
         self.db = sqlite3.connect(path, timeout=30, isolation_level=None)
         self.db.execute("PRAGMA foreign_keys = ON")
         with self.write():
+            [made_by] = self.db.execute("PRAGMA user_version").fetchone()
+            if made_by != LAYOUT and self.db.execute("SELECT 1 FROM sqlite_master").fetchone():
+                raise sqlite3.DatabaseError("it was made by an earlier version of the prototype; start a new file")
+            self.db.execute(f"PRAGMA user_version = {LAYOUT}")
             for statement in TABLES.split(";\n"):
                 if statement.strip():
                     self.db.execute(statement)
@@ -91,7 +97,8 @@ class Store:
 
     def add(self, cs):
         self.db.execute(
-            "INSERT INTO change_set VALUES (?, ?, ?, ?, ?, ?)", (cs.id, cs.by, cs.via, cs.at, cs.reason, cs.schema)
+            "INSERT INTO change_set VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (cs.id, cs.by, cs.via, cs.at, cs.reason, cs.schema, cs.seen),
         )
         self.db.executemany(
             "INSERT INTO change VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -116,6 +123,10 @@ class Store:
             (id,),
         )
         return ChangeSet(*row, changes=tuple(Change(*c[:6], json.loads(c[6]), json.loads(c[7])) for c in changes))
+
+    def last_seq(self):
+        [seq] = self.db.execute("SELECT COALESCE(MAX(seq), 0) FROM log").fetchone()
+        return seq
 
     def entries(self, change_set=None):
         where, args = ("WHERE change_set = ?", (change_set,)) if change_set else ("", ())
@@ -142,21 +153,21 @@ class Store:
     # current graph
 
     def load(self):
-        return Graph(
-            {
-                id: Object(id, kind, from_, to, version, bool(retired), json.loads(fields), author, content, status)
-                for id, kind, from_, to, version, retired, fields, author, content, status in self.db.execute(
-                    "SELECT * FROM object"
-                )
-            }
-        )
+        objects = {}
+        for row in self.db.execute("SELECT * FROM object"):
+            id, kind, from_, to, version, retired, fields, author, editors, content, status = row
+            objects[id] = Object(
+                *(id, kind, from_, to, version, bool(retired), json.loads(fields)),
+                *(author, frozenset(json.loads(editors)), content, status),
+            )
+        return Graph(objects)
 
     def save(self, graph, ids):
         for o in map(graph.get, sorted(ids)):
             self.db.execute(
-                "INSERT OR REPLACE INTO object VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO object VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (o.id, o.kind, o.from_, o.to, o.version, o.retired)
-                + (_json(o.fields), o.author, o.content_seq, o.status_seq),
+                + (_json(o.fields), o.author, _json(sorted(o.editors)), o.content_seq, o.status_seq),
             )
 
     def forget(self, ids):

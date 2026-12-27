@@ -35,6 +35,15 @@ def test_a_good_change_set_keeps_what_was_written():
         (submission(create("a:1"), reason="  "), "reason"),
         ({"reason": "r", "changes": [create("a:1")]}, "schema"),
         (submission(), "changes"),
+        (submission(create("a:1"), seen="1"), "seen"),
+        (submission(create("a:1"), seen=True), "seen"),
+        (submission(create("a:1"), seen=-1), "seen"),
+        (submission(edit("a:1", 1, {"status": "certified"}, {"status": "draft"}), seen=None), "seen"),
+        (submission(edit("a:1", 1, {"status": "reviewed"}, {"status": "draft"}), seen=None), "seen"),
+        (submission(edit("a:1", 1, {"x": 1}, {"x": 1})), "nothing would change"),
+        (submission(edit("a:1", 1, {"x": None}, {"x": None})), "nothing would change"),
+        (submission(edit("a:1", 1, {"x": 1, "y": 2}, {"x": 1, "y": 1})), "x: "),
+        (submission(edit("a:1", 1, {"status": "draft"}, {"status": "draft"})), "nothing would change"),
         (submission("nope"), "must be an object"),
         (changed(edit("a:1", 1, {"x": 1}, {"x": 2}), expects={}), "expects"),
         (changed(create("a:1"), op="delete"), "op"),
@@ -74,6 +83,17 @@ def test_a_good_change_set_keeps_what_was_written():
 )
 def test_bad_shapes_are_refused_by_name(sub, says):
     assert says in problems(sub)
+
+
+def test_seen_may_be_left_out_of_an_ordinary_edit():
+    sub = submission(edit("a:1", 1, {"x": 1}, {"x": True}))
+    del sub["seen"]
+    assert parse(sub, id="cs:1", by=ANA, via="cli", at="t").seen is None
+
+
+def test_the_same_status_may_be_set_again():
+    for status in ("reviewed", "certified"):
+        change_set(edit("a:1", 1, {"status": status}, {"status": status}))
 
 
 def test_every_problem_is_reported_at_once():

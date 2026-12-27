@@ -97,7 +97,7 @@ def test_a_successor_must_be_live():
     rules.check(graph, change_set(retire("m:1", 1, "m:2"), by=BO))
     assert "m:9" in says(graph, retire("m:1", 1, "m:9"))
     assert "m:1" in says(graph, retire("m:1", 1, "m:1"))
-    assert "successor" in says(graph, retire("m:1", 1, "m:2"), retire("m:2", 1, "m:1"))
+    assert "successor" in says(graph, retire("m:1", 1, "m:2"), retire("m:2", 1, "m:1"), by=BO)
 
 
 def test_a_links_own_status_and_owner_cannot_be_set():
@@ -133,11 +133,71 @@ def test_every_way_to_touch_a_certified_object_needs_its_owner(way):
 
 
 @pytest.mark.parametrize("status", ["draft", "reviewed"])
-def test_nothing_waits_below_certified(status):
+def test_below_certified_only_handing_over_and_retiring_wait(status):
     graph = world(status)
     base = graph.get("m:1").version
-    for change in (edit("m:1", base, {"name": "b"}, {"name": "a"}), link("l:2", "m:1", "type:x"), retire("m:1", base)):
+    lower = [edit("m:1", base, {"status": "draft"}, {"status": "reviewed"})] if status == "reviewed" else []
+    free = [edit("m:1", base, {"name": "b"}, {"name": "a"}), link("l:2", "m:1", "type:x"), retire("l:1", 1), *lower]
+    for change in free:
         assert rules.required(graph, change_set(change)) == set()
+    for new in (ANA, CY, None):
+        assert rules.required(graph, change_set(edit("m:1", base, {"owner": new}, {"owner": BO}))) == {BO}
+    for by in (ANA, BOT):
+        assert rules.required(graph, change_set(retire("m:1", base), by=by)) == {BO}
+        assert "can retire m:1" in rules.reasons(graph, change_set(retire("m:1", base), by=by))[0]
+    assert rules.required(graph, change_set(retire("m:1", base), by=BO)) == set()
+
+
+def test_what_nobody_owns_can_be_claimed_or_retired_by_anyone():
+    graph = world(owner=None)
+    assert rules.required(graph, change_set(edit("m:1", 1, {"owner": ANA}, {"owner": None}))) == set()
+    assert rules.required(graph, change_set(retire("m:1", 1), by=BOT)) == set()
+
+
+@pytest.mark.parametrize("status", ["reviewed", "certified"])
+def test_a_status_cannot_vouch_for_a_target_that_changed_unseen(status):
+    graph = world()
+    apply(graph, change_set(link("l:2", "m:1", "r:1")), 10)
+    apply(graph, change_set(edit("r:1", 1, {"x": 1}, {"x": None})), 11)
+    vouch = edit("m:1", 2, {"status": status}, {"status": "draft"})
+    with pytest.raises(Refused, match="r:1.* changed since log entry 10"):
+        rules.check(graph, change_set(vouch, by=BO, seen=10))
+    rules.check(graph, change_set(vouch, by=BO, seen=11))
+    apply(graph, change_set(edit("r:1", 2, {"status": "reviewed"}, {"status": "draft"}), by=BO), 12)
+    rules.check(graph, change_set(vouch, by=BO, seen=11))
+
+
+def test_certifying_looks_at_the_links_as_they_will_be():
+    graph = world()
+    apply(graph, change_set(link("l:2", "m:1", "r:1")), 10)
+    apply(graph, change_set(edit("r:1", 1, {"x": 1}, {"x": None})), 11)
+    vouch = edit("m:1", 2, {"status": "certified"}, {"status": "draft"})
+    rules.check(graph, change_set(vouch, retire("l:2", 1), by=BO, seen=10))
+    with pytest.raises(Refused, match="m:2"):
+        rules.check(graph, change_set(vouch, retire("l:2", 1), link("l:3", "m:1", "m:2"), by=BO, seen=1))
+
+
+def test_an_unseen_change_does_not_stop_an_ordinary_edit():
+    graph = world()
+    apply(graph, change_set(link("l:2", "m:1", "r:1")), 10)
+    apply(graph, change_set(edit("r:1", 1, {"x": 1}, {"x": None})), 11)
+    rules.check(graph, change_set(edit("m:1", 1, {"name": "b"}, {"name": "a"}), seen=0))
+
+
+def test_nobody_who_edited_since_the_last_review_can_review():
+    graph = world()
+    apply(graph, change_set(edit("m:1", 1, {"name": "b"}, {"name": "a"}), by=BOT), 9)
+    review = edit("m:1", 2, {"status": "reviewed"}, {"status": "draft"})
+    assert ANA in says(graph, review, by=ANA)
+    rules.check(graph, change_set(review, by=BO))
+
+
+def test_the_author_of_someone_elses_reviewed_object_can_review_a_later_edit_by_another():
+    graph = world("reviewed")
+    apply(graph, change_set(edit("m:1", 2, {"name": "b"}, {"name": "a"}), by=CY), 9)
+    review = edit("m:1", 3, {"status": "reviewed"}, {"status": "draft"})
+    rules.check(graph, change_set(review, by=ANA))
+    assert CY in says(graph, review, by=CY)
 
 
 def test_linking_to_a_certified_object_does_not_touch_it():

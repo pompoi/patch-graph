@@ -3,7 +3,7 @@
 Every write is a **change set**: one or more sparse **changes** that apply together or not at all. What happens to a change set is written to the **log**, one entry per event. The log is the truth, and the current graph is computed from it.
 
 ```
-change_set  { id, by, via, at, reason, schema }
+change_set  { id, by, via, at, seen, reason, schema }
 change      { id, op, kind, from, to, base, set, expect, change_set }
 log         { seq, event, change_set, by, at, reason }
 ```
@@ -18,6 +18,7 @@ None of the three is edited once written.
 | `by` | Person or agent, from the people graph |
 | `via` | `ui`, `mcp`, `cli` or `harvest` |
 | `at` | When it was written |
+| `seen` | The last log entry its author had read; required when it sets a status to `reviewed` or `certified` |
 | `reason` | One line on why; always required |
 | `schema` | Ontology version it was written against |
 
@@ -60,6 +61,7 @@ Someone tightens the filter on a metric from 30 days to 28. The names are made u
     "by": "person:frederik",
     "via": "ui",
     "at": "2026-12-27T13:40:00Z",
+    "seen": 411,
     "reason": "Align with the four-week reporting cycle",
     "schema": "3"
   },
@@ -91,10 +93,13 @@ If the metric is certified and someone else owns it, the log gets two, with othe
 
 ## What the door checks
 
-`expect` and `base` answer different questions.
+`expect`, `base` and `seen` answer different questions.
 
 - **`expect`: does this edit still fit?** It names every field in `set`, with `null` for a field that had no value. It may also name other fields the edit relies on. Every value must match the current graph.
 - **`base`: did the writer see the whole object as it is now?** It must match the current version when the change speaks for the whole object: `retire`, or setting `status` to `reviewed` or `certified`. On any other change it is only recorded, so a reviewer can see what has changed since.
+- **`seen`: did the writer see what the object points at?** It is checked when a change sets `status` to `reviewed` or `certified`. Nothing the object points at may have had its content changed after that log entry.
+
+An edit that changes nothing is refused: every field in `set` must differ from `expect`. The one exception is setting `reviewed` or `certified` again, which clears a re-check.
 
 An object is at version 1 when created. Each applied change set that touches it adds one.
 
@@ -109,13 +114,15 @@ A change set applies at once, unless its author is not the owner and it does one
 
 - touches a certified object
 - sets an object's `status` to `certified`
+- changes the `owner` of an object that has one
+- retires an object that has an owner
 
-Then it waits, and the certified version stays in force until the owner accepts or declines. The author can also withdraw it, which is logged as `rejected` by the author.
+Then it waits, and the current version stays in force until the owner accepts or declines. The author can also withdraw it, which is logged as `rejected` by the author.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> applied: author is the owner, or nothing certified is touched
-  [*] --> proposed: certified object, author is not the owner
+  [*] --> applied: no other owner has to say yes
+  [*] --> proposed: another owner has to say yes
   proposed --> applied: owner accepts and the checks still hold
   proposed --> rejected: owner declines, or author withdraws
 ```
@@ -134,10 +141,10 @@ What a metric points at is part of what it means. So creating, changing or retir
 | Status | Who sets it | What an edit does to it |
 |---|---|---|
 | `draft` | Every object starts here | Stays draft |
-| `reviewed` | A person who did not write the current version | Applies at once and drops it to draft |
+| `reviewed` | A person who did not make the last edit to its content, nor any edit since it was last reviewed or certified | Applies at once and drops it to draft |
 | `certified` | The owner | Needs the owner's yes, so it stays certified |
 
-- **Owner is a field on the object.** It names a person or a team. Changing the owner of a certified object therefore waits for the current owner. An object with no owner cannot be certified.
+- **Owner is a field on the object.** It names a person or a team. Handing an object over always needs the current owner's yes. Anyone can claim an object that has no owner. An object with no owner cannot be certified.
 - **The drop to draft is a rule, not a record.** It follows from applying the edit, so the log needs no extra entry.
 - **"Needs re-check" is a flag, not a status.** It is computed for reviewed and certified objects: something the object points at has changed since its status was last set, or its evidence no longer holds. A certified object that needs a re-check is still certified and still protected. Setting the same status again clears the flag.
 

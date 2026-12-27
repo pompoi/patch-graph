@@ -25,12 +25,13 @@ def retire(id, base, successor=None):
     return change
 
 
-def submission(*changes, reason="because", schema="1"):
-    return {"reason": reason, "schema": schema, "changes": list(changes)}
+def submission(*changes, reason="because", schema="1", seen=0):
+    """`seen` 0 is honest only while the object points at nothing in the graph that could have changed."""
+    return {"reason": reason, "schema": schema, "seen": seen, "changes": list(changes)}
 
 
-def change_set(*changes, by=ANA, id="cs:1"):
-    return parse(submission(*changes), id=id, by=by, via="cli", at="2026-12-27T12:00:00Z")
+def change_set(*changes, by=ANA, id="cs:1", seen=0):
+    return parse(submission(*changes, seen=seen), id=id, by=by, via="cli", at="2026-12-27T12:00:00Z")
 
 
 def dotted(fields):

@@ -1,6 +1,7 @@
 {
   "reason": "Checked against the March report",
   "schema": "3",
+  "seen": 1,
   "changes": [
     {
       "id": "7f3a:12",

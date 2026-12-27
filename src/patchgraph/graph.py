@@ -7,6 +7,8 @@ from the log.
 
 from dataclasses import dataclass, field, replace
 
+from .records import VOUCHED
+
 
 @dataclass(frozen=True)
 class Object:
@@ -18,6 +20,7 @@ class Object:
     retired: bool = False
     fields: dict = field(default_factory=dict)
     author: str = ""  # who last edited the content
+    editors: frozenset = frozenset()  # everyone who edited it since it was last reviewed or certified
     content_seq: int = 0  # log entry that last changed the content
     status_seq: int = 0  # log entry that last set the status
 
@@ -73,6 +76,7 @@ def apply(graph, cs, seq):
     ids, content = touched(graph, cs), edits_content(graph, cs)
     existing = {id for id in ids if graph.get(id)}
     sets_status = {change.id for change in cs.changes if "status" in change.set}
+    vouched = {change.id for change in cs.changes if change.set.get("status") in VOUCHED}
 
     for change in cs.changes:
         if change.op == "create":
@@ -95,7 +99,9 @@ def apply(graph, cs, seq):
         elif id in content and new.status == "reviewed":
             new = replace(new, fields=merge(new.fields, {"status": "draft"}), status_seq=seq)
         if id in content:
-            new = replace(new, author=cs.by, content_seq=seq)
+            new = replace(new, author=cs.by, editors=new.editors | {cs.by}, content_seq=seq)
+        if id in vouched:
+            new = replace(new, editors=frozenset())
         graph.objects[id] = new
     return ids
 
@@ -108,7 +114,7 @@ def merge(fields, changes):
 def recheck(graph, id):
     """Why a reviewed or certified object needs a re-check. Empty when it does not."""
     this = graph.get(id)
-    if this is None or this.retired or this.status not in ("reviewed", "certified"):
+    if this is None or this.retired or this.status not in VOUCHED:
         return []
     reasons = []
     for target_id in sorted({link.to for link in graph.links_from(id)}):
