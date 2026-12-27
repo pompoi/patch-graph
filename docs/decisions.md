@@ -28,3 +28,6 @@ Newest last. Times are Europe/Copenhagen.
 | 22 | 2026-12-27 17:41 | An owner who has left stays the owner until someone hands the object over; until then it is flagged | Nothing changes hands without a recorded change |
 | 23 | 2026-12-27 17:41 | A log entry says on whose behalf a yes or no was given (`for`) | The directory changes, so the log has to keep who was entitled at the time |
 | 24 | 2026-12-27 17:41 | One person who speaks for several owners can decide a change set that needs them all. Adjusts 13 | Splitting it would only ask the same person twice |
+| 25 | 2026-12-27 18:44 | A data type's ID is the first name its table had. After a rename, `graph_id` in the table's dbt meta keeps it | Readable without a lookup, and a rename does not break every link to it |
+| 26 | 2026-12-27 18:44 | The list of types is loaded from dbt, and the door refuses links to types that are not in it | The vault is the data layer's own write door, and a mistyped ID should not get in |
+| 27 | 2026-12-27 18:44 | A type that disappears is flagged on whatever points at it, together with the types that appeared at the same time | A forgotten `graph_id` looks like a type going and another coming |

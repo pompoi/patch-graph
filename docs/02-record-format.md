@@ -100,10 +100,11 @@ If that owner has left and a teammate accepts instead, the second entry says so:
 
 ## What the door checks
 
-`expect`, `base` and `seen` answer different questions.
+Each check answers a different question.
 
 - **`expect`: does this edit still fit?** It names every field in `set`, with `null` for a field that had no value. It may also name other fields the edit relies on. Every value must match the current graph.
 - **`base`: did the writer see the whole object as it is now?** It must match the current version when the change speaks for the whole object: `retire`, or setting `status` to `reviewed` or `certified`. On any other change it is only recorded, so a reviewer can see what has changed since.
+- **Does a new link lead somewhere?** Both ends must exist, and a [data type](03-three-layer-graph.md#ids-for-data-types) must be in the vault.
 - **`seen`: did the writer see what the object points at?** It is checked when a change sets `status` to `reviewed` or `certified`. Nothing the object points at may have had its content changed after that log entry.
 
 An edit that changes nothing is refused: every field in `set` must differ from `expect`. The one exception is setting `reviewed` or `certified` again, which clears a re-check.
@@ -173,7 +174,7 @@ What a metric points at is part of what it means. So creating, changing or retir
 
 - **Owner is a field on the object.** It names a person or a team. Handing an object over always needs the current owner's yes. Anyone can claim an object that has no owner. An object with no owner cannot be certified.
 - **The drop to draft is a rule, not a record.** It follows from applying the edit, so the log needs no extra entry.
-- **"Needs re-check" is a flag, not a status.** It is computed for reviewed and certified objects: something the object points at has changed since its status was last set, or its evidence no longer holds. A certified object that needs a re-check is still certified and still protected. Setting the same status again clears the flag.
+- **"Needs re-check" is a flag, not a status.** It is computed for reviewed and certified objects: something the object points at has changed since its status was last set, a data type it points at has left the vault, or its evidence no longer holds. A certified object that needs a re-check is still certified and still protected. Setting the same status again clears the flag.
 
 ## Design choices
 

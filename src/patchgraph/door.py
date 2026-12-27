@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from . import rules
-from .graph import Graph, Object, apply, recheck
+from .graph import Graph, Object, apply, broken_types, recheck
 from .people import EVERYONE
 from .records import ChangeSet, Refused, is_person, parse
 from .store import Store
@@ -36,6 +36,19 @@ class View:
     recheck: list[str]
     seen: int  # the last log entry this view takes in; name it as `seen` when reviewing or certifying
     gone: str | None  # why its owner can no longer speak for it
+    names: dict[str, str]  # what the tables behind the types it points at are called now
+
+
+@dataclass(frozen=True)
+class Loaded:
+    count: int
+    new: list[str]  # empty on the first load, when everything is new
+    gone: list[str]
+    back: list[str]
+    renamed: list[tuple[str, str, str]]  # the ID, the old table name and the new one
+    broken: dict[str, list[str]]  # missing types that are still pointed at, and by what
+    problems: dict[str, str]  # why each of those is missing
+    names: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -102,6 +115,27 @@ class Door:
                 raise Refused([f"only its author, {cs.by}, can withdraw {id}"])
             return self._reject(cs, by, reason)
 
+    def load(self, names):
+        """Replace the list of types with {type ID: table name}, as read from dbt."""
+        with self.store.write():
+            graph = self.store.load()
+            old, vault = graph.vault, graph.vault.load(names)
+            self.store.save_vault(vault, self.clock())
+        before = {id: type.name for id, type in old.types.items() if not type.gone}
+        kept = sorted(before.keys() & names.keys())
+        graph.vault = vault
+        broken = broken_types(graph)
+        return Loaded(
+            count=len(names),
+            new=sorted(names.keys() - old.types.keys()) if old.loads else [],
+            gone=sorted(before.keys() - names.keys()),
+            back=sorted(names.keys() & old.types.keys() - before.keys()),
+            renamed=[(id, before[id], names[id]) for id in kept if before[id] != names[id]],
+            broken=broken,
+            problems={id: vault.missing(id) for id in broken},
+            names=dict(names),
+        )
+
     def rebuild(self):
         """Recompute the current graph from the log. Returns the IDs that were wrong."""
         with self.store.write():
@@ -137,7 +171,8 @@ class Door:
         if this is None:
             return None
         links = sorted(graph.links_from(id), key=lambda link: link.id)
-        return View(this, links, recheck(graph, id), last, self._ownerless(this))
+        names = {link.to: graph.vault.types[link.to].name for link in links if link.to in graph.vault.types}
+        return View(this, links, recheck(graph, id), last, self._ownerless(this), names)
 
     def orphans(self):
         """Objects whose owner can no longer speak for them, and who can hand each one over."""

@@ -1,0 +1,35 @@
+{
+  "metadata": {
+    "dbt_schema_version": "https://schemas.getdbt.com/dbt/manifest/v12.json"
+  },
+  "nodes": {
+    "model.vault.hub_customer": {
+      "resource_type": "model",
+      "name": "hub_customer",
+      "config": {
+        "meta": {}
+      }
+    },
+    "model.vault.hub_contract": {
+      "resource_type": "model",
+      "name": "hub_contract",
+      "config": {
+        "meta": {}
+      }
+    },
+    "model.vault.link_customer_contract": {
+      "resource_type": "model",
+      "name": "link_customer_contract",
+      "config": {
+        "meta": {}
+      }
+    },
+    "model.vault.sat_customer_details": {
+      "resource_type": "model",
+      "name": "sat_customer_details",
+      "config": {
+        "meta": {}
+      }
+    }
+  }
+}

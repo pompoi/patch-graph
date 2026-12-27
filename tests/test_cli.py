@@ -75,6 +75,51 @@ def test_the_second_story_in_the_readme(run, monkeypatch):
     assert "has left" in run("submit", RENAME, "--as", BO, code=1)
 
 
+def test_the_third_story_in_the_readme(run):
+    certified(run)
+    before, renamed, fixed = sorted((EXAMPLES / "vault").glob("*.json"))
+    assert run("load", before) == "3 types in the vault\n"
+    assert "link:uses → type:hub_customer  (7f3a:13)" in run("show", "7f3a:12")
+    assert run("load", renamed) == (
+        "3 types in the vault\n"
+        "new: type:hub_account\n"
+        "gone: type:hub_customer\n"
+        "type:hub_customer is no longer in the vault; type:hub_account appeared when it went, so it may have been"
+        " renamed (used by 7f3a:12)\n"
+        "If a table was renamed, give it graph_id: type:hub_customer in dbt and load again.\n"
+    )
+    assert "needs re-check: type:hub_customer is no longer in the vault" in run("show", "7f3a:12")
+    fixed_text = run("load", fixed)
+    assert "back: type:hub_customer, the table hub_account" in fixed_text and "gone: type:hub_account" in fixed_text
+    assert "used by" not in fixed_text and "If a table" not in fixed_text
+    shown = run("show", "7f3a:12")
+    assert "re-check" not in shown and "link:uses → type:hub_customer, now named hub_account  (7f3a:13)" in shown
+
+
+def test_a_table_name_that_comes_back_may_be_another_table(run):
+    first, second, last = sorted((EXAMPLES / "vault").glob("*.json"))
+    run("load", first)
+    run("load", second)
+    assert "back: type:hub_customer, the table hub_customer; if this is a different table" in run("load", first)
+    run("load", second)
+    assert "back: type:hub_customer, the table hub_account\n" in run("load", last)
+
+
+def test_loading_again_says_what_was_renamed(run):
+    first, _, last = sorted((EXAMPLES / "vault").glob("*.json"))
+    run("load", first)
+    assert "renamed: type:hub_customer, from hub_customer to hub_account\n" in run("load", last)
+
+
+def test_a_file_that_is_no_manifest_changes_nothing(run, tmp_path):
+    run("load", sorted((EXAMPLES / "vault").glob("*.json"))[0])
+    path = tmp_path / "bad.json"
+    for content in ("{", "[]", "{}", '{"nodes": {}}'):
+        path.write_text(content)
+        assert "bad.json" in run("load", path, code=2)
+    assert "nowhere.json" in run("load", tmp_path / "nowhere.json", code=2)
+
+
 def test_nothing_needs_a_new_owner_once_handed_over(run, send, monkeypatch):
     certified(run)
     assert "--people" in run("orphans", code=2)

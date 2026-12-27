@@ -9,6 +9,7 @@ import sys
 from .door import Door
 from .people import EVERYONE, Directory
 from .records import Refused
+from .vault import read_manifest
 
 DONE, REFUSED, WRONG_USE = 0, 1, 2
 
@@ -75,6 +76,7 @@ def _parser():
     command("withdraw", _withdraw, "take back your own waiting change set", "required", True, **waiting)
     command("show", _show, "show an object as it is now", id="the object, such as 7f3a:12")
     command("history", _history, "list what happened to an object or a change set", id="7f3a:12 or cs:3")
+    command("load", _load, "load the types in the data layer from dbt", file="dbt's target/manifest.json")
     command("orphans", _orphans, "list objects whose owner has left, and who can hand them over")
     command("rebuild", _rebuild, "recompute the current graph from the log and repair any difference")
     return parser
@@ -157,7 +159,9 @@ def _show(args):
         if name not in ("status", "owner"):
             _print(f"  {name}: {_value(value)}")
     for link in view.links:
-        _print(f"  {link.kind} → {link.to}  ({link.id})")
+        name = view.names.get(link.to)
+        now = f", now named {name}" if name and link.to != f"type:{name}" else ""
+        _print(f"  {link.kind} → {link.to}{now}  ({link.id})")
     _print(f"  seen: {view.seen}")
 
 
@@ -173,6 +177,26 @@ def _history(args):
 
 def _who(entry):
     return entry.by + (f" for {' and '.join(entry.for_)}" if entry.for_ else "")
+
+
+def _load(args):
+    done = Door(args.db).load(_reading(args.file, read_manifest))
+    _print(f"{done.count} types in the vault")
+    for id, old, new in done.renamed:
+        _print(f"renamed: {id}, from {old} to {new}")
+    for id in done.new:
+        _print(f"new: {id}")
+    for id in done.back:
+        by_name = id == f"type:{done.names[id]}"  # nobody has said in dbt that it is the same type
+        doubt = "; if this is a different table, give it a graph_id of its own" if by_name else ""
+        _print(f"back: {id}, the table {done.names[id]}{doubt}")
+    for id in done.gone:
+        _print(f"gone: {id}")
+    for id, used_by in done.broken.items():
+        _print(f"{done.problems[id]} (used by {', '.join(used_by)})")
+    lost = [id for id in done.broken if id in done.gone]
+    if lost and done.new:
+        _print(f"If a table was renamed, give it graph_id: {' or '.join(lost)} in dbt and load again.")
 
 
 def _orphans(args):
@@ -203,12 +227,15 @@ def _door(args):
 
 
 def _people(args):
-    if not args.people:
-        return EVERYONE
+    return _reading(args.people, Directory.parse) if args.people else EVERYONE
+
+
+def _reading(path, parse):
+    """A file that is not a change set. When it makes no sense that is wrong use, not a refusal."""
     try:
-        return Directory.parse(_read(args.people))
+        return parse(_read(path))
     except (Refused, ValueError) as error:
-        raise WrongUse(f"cannot use {args.people}: {error}") from None
+        raise WrongUse(f"cannot use {path}: {error}") from None
 
 
 def _read(path):

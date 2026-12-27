@@ -2,6 +2,7 @@
 
 `change_set`, `change` and `log` are append-only, and the database refuses
 anything else. `object` is the current graph, which can be rebuilt from them.
+`type` and `load` are the data layer as last loaded. The log does not cover them.
 """
 
 import json
@@ -11,8 +12,9 @@ from dataclasses import dataclass
 
 from .graph import Graph, Object
 from .records import Change, ChangeSet
+from .vault import Type, Vault
 
-LAYOUT = 3  # raised whenever the tables change
+LAYOUT = 4  # raised whenever the tables change
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS change_set (
@@ -36,6 +38,11 @@ CREATE TABLE IF NOT EXISTS object (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, "from" TEXT, "to" TEXT, version INTEGER NOT NULL,
   retired INTEGER NOT NULL, fields TEXT NOT NULL, author TEXT NOT NULL, editors TEXT NOT NULL,
   content_seq INTEGER NOT NULL, status_seq INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS load (seq INTEGER PRIMARY KEY, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS type (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, added INTEGER NOT NULL REFERENCES load (seq),
+  gone INTEGER REFERENCES load (seq)
 );
 """
 
@@ -162,7 +169,7 @@ class Store:
                 *(id, kind, from_, to, version, bool(retired), json.loads(fields)),
                 *(author, frozenset(json.loads(editors)), content, status),
             )
-        return Graph(objects)
+        return Graph(objects, self.vault())
 
     def save(self, graph, ids):
         for o in map(graph.get, sorted(ids)):
@@ -171,6 +178,17 @@ class Store:
                 (o.id, o.kind, o.from_, o.to, o.version, o.retired)
                 + (_json(o.fields), o.author, _json(sorted(o.editors)), o.content_seq, o.status_seq),
             )
+
+    def vault(self):
+        [loads] = self.db.execute("SELECT COUNT(*) FROM load").fetchone()
+        return Vault({row[0]: Type(*row) for row in self.db.execute("SELECT * FROM type")}, loads)
+
+    def save_vault(self, vault, at):
+        self.db.execute("INSERT INTO load VALUES (?, ?)", (vault.loads, at))
+        self.db.executemany(
+            "INSERT OR REPLACE INTO type VALUES (?, ?, ?, ?)",
+            [(t.id, t.name, t.added, t.gone) for t in vault.types.values()],
+        )
 
     def forget(self, ids):
         self.db.executemany("DELETE FROM object WHERE id = ?", [(id,) for id in ids])

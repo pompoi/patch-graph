@@ -2,12 +2,12 @@
 
 ## Record format
 
-- Do data types keep their vault name as their ID, such as `type:hub_customer`?
 - Which directory lists people and teams, does it keep the teams of people who have left, and who is the steward?
 - Can a retired object be brought back, or is it always replaced by a new one?
 
 ## Three-layer graph
 
+- Do the vault's hubs, links and event tables really start with `hub_`, `link_` and `event_`?
 - Do owners and harvesters write the systems layer through the write door, or is it loaded straight from config the way the vault loads the data layer?
 - How should data be processed from the BigQuery SQL in the dbt data vault to the Spanner graph? A preferred approach was mentioned but not yet described.
 

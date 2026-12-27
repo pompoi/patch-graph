@@ -158,7 +158,10 @@ def _ends(graph, after, cs):
     for change in cs.changes:
         if change.op == "create" and change.from_:
             problems += _live(after, change.id, "from", change.from_)
-            if not change.to.startswith("type:"):
+            if change.to.startswith("type:"):
+                missing = after.vault.missing(change.to)
+                problems += [f"{change.id}: {missing}"] if missing else []
+            else:
                 problems += _live(after, change.id, "to", change.to)
         if change.set.get("successor"):
             problems += _live(after, change.id, "successor", change.set["successor"])

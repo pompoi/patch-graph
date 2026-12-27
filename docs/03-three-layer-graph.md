@@ -42,6 +42,28 @@ flowchart TB
 - **The data layer has two levels.** Types are the hinge of the whole design and need their own addressable IDs. Rows are not referenced from above.
 - **The systems layer is harvested, not typed.** Generate what you can from dbt manifests and infrastructure config, and let owners confirm and annotate.
 
+## IDs for data types
+
+A type's ID is the first name its table had in the vault, such as `type:hub_customer`. It never changes after that.
+
+- **Most tables need no setup.** Every hub, link and event table is a type, recognised by a name that starts with `hub_`, `link_` or `event_`. Other tables, such as satellites and staging, are not types.
+- **A renamed table keeps its old ID** through one line in its dbt file, added in the same commit as the rename. The same line makes a table with any other name a type:
+
+  ```yaml
+  models:
+    - name: hub_account
+      config:
+        meta:
+          graph_id: type:hub_customer
+  ```
+
+- **An ID is never reused.** A different table that later takes the name `hub_customer` needs a `graph_id` of its own. So does a table whose meaning really changes: that is a new type, and it should not inherit the old links.
+- **The list of types is loaded from dbt's `manifest.json`**, never written through the door. Two tables with the same ID are refused, and nothing is loaded.
+- **The door refuses links to types that do not exist.**
+- **A type that disappears is flagged, not removed.** Reviewed and certified objects that point at it need a re-check, and the flag names any types that appeared at the same time, because a rename without its `graph_id` looks exactly like that. Adding the line and loading again clears the flag.
+
+People see the current table name; the ID stays behind it.
+
 ## The top layer holds three kinds of things
 
 | Kind | Examples | Character |

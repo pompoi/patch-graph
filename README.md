@@ -75,7 +75,19 @@ patchgraph accept cs:4 --as person:cy
 patchgraph orphans
 ```
 
-`orphans` lists what still needs a new owner. Everything is kept in `patchgraph.db` in the current folder. `patchgraph --help` lists the other commands. To run the tests, install `pytest` and run `python -m pytest`.
+`orphans` lists what still needs a new owner.
+
+The metric uses the vault table `hub_customer`. Load the vault's tables, then see what happens when that table is renamed, first without and then with a line in dbt that keeps its ID:
+
+```bash
+patchgraph load examples/vault/1-before.json
+patchgraph load examples/vault/2-renamed.json
+patchgraph show 7f3a:12
+patchgraph load examples/vault/3-with-graph-id.json
+patchgraph show 7f3a:12
+```
+
+With a real dbt project, load its `target/manifest.json`. Everything is kept in `patchgraph.db` in the current folder. `patchgraph --help` lists the other commands. To run the tests, install `pytest` and run `python -m pytest`.
 
 ## Whiteboards
 

@@ -8,6 +8,7 @@ from the log.
 from dataclasses import dataclass, field, replace
 
 from .records import VOUCHED
+from .vault import Vault
 
 
 @dataclass(frozen=True)
@@ -38,8 +39,9 @@ class Object:
 
 
 class Graph:
-    def __init__(self, objects=None):
+    def __init__(self, objects=None, vault=None):
         self.objects = dict(objects or {})
+        self.vault = vault or Vault()  # the types its links may point at
 
     def get(self, id):
         return self.objects.get(id)
@@ -48,7 +50,7 @@ class Graph:
         return [o for o in self.objects.values() if o.from_ == id and not o.retired]
 
     def copy(self):
-        return Graph(self.objects)  # objects are never changed in place
+        return Graph(self.objects, self.vault)  # objects are never changed in place
 
 
 def start_of_link(graph, change):
@@ -111,6 +113,16 @@ def merge(fields, changes):
     return {name: value for name, value in {**fields, **changes}.items() if value is not None}
 
 
+def broken_types(graph):
+    """Types that links point at but the vault does not have, each with the live objects that use it."""
+    uses = {}
+    for link in graph.objects.values():
+        if link.is_link and not link.retired and link.to.startswith("type:") and graph.vault.missing(link.to):
+            if not graph.get(link.from_).retired:
+                uses.setdefault(link.to, set()).add(link.from_)
+    return {type: sorted(ids) for type, ids in sorted(uses.items())}
+
+
 def recheck(graph, id):
     """Why a reviewed or certified object needs a re-check. Empty when it does not."""
     this = graph.get(id)
@@ -119,9 +131,10 @@ def recheck(graph, id):
     reasons = []
     for target_id in sorted({link.to for link in graph.links_from(id)}):
         target = graph.get(target_id)
-        if target is None:
-            continue  # a type: in the data layer, which the prototype leaves out
-        if target.retired:
+        if target is None:  # a type in the data layer
+            missing = graph.vault.missing(target_id)
+            reasons += [missing] if missing else []
+        elif target.retired:
             reasons.append(f"{target_id} is retired")
         elif target.content_seq > this.status_seq:
             reasons.append(f"{target_id} has changed")
