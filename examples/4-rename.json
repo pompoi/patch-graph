@@ -1,0 +1,13 @@
+{
+  "reason": "The name should say what is counted",
+  "schema": "3",
+  "changes": [
+    {
+      "id": "7f3a:12",
+      "op": "set",
+      "base": 3,
+      "set": { "name": "Customers with a recording" },
+      "expect": { "name": "Active customers" }
+    }
+  ]
+}

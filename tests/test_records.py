@@ -64,7 +64,7 @@ def test_a_good_change_set_keeps_what_was_written():
         (submission(edit("a:1", 1, {"x": 1}, {"x": 2}), retire("a:1", 1)), "more than one change"),
         (submission(create("a:1", status="certified")), "draft"),
         (submission(edit("a:1", 1, {"status": "great"}, {"status": "draft"})), "status"),
-        (submission(edit("a:1", 1, {"owner": "team:x"}, {"owner": None})), "owner"),
+        (submission(edit("a:1", 1, {"owner": "agent:x"}, {"owner": None})), "owner"),
         (submission(edit("a:1", 1, {"successor": "a:2"}, {"successor": None})), "successor"),
         (changed(retire("a:1", 1), set={"x": 1}, expect={"x": 2}), "successor"),
         (changed(create("a:1"), **{"from": "a:2", "to": "a:3"}), "link"),

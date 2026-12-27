@@ -5,7 +5,7 @@ Every write is a **change set**: one or more sparse **changes** that apply toget
 ```
 change_set  { id, by, via, at, seen, reason, schema }
 change      { id, op, kind, from, to, base, set, expect, change_set }
-log         { seq, event, change_set, by, at, reason }
+log         { seq, event, change_set, by, for, at, reason }
 ```
 
 None of the three is edited once written.
@@ -15,7 +15,7 @@ None of the three is edited once written.
 | Field | Meaning |
 |---|---|
 | `id` | Its own ID, such as `cs:91` |
-| `by` | Person or agent, from the people graph |
+| `by` | Person or agent; people come from the [directory](#who-speaks-for-an-owner) |
 | `via` | `ui`, `mcp`, `cli` or `harvest` |
 | `at` | When it was written |
 | `seen` | The last log entry its author had read; required when it sets a status to `reviewed` or `certified` |
@@ -42,7 +42,8 @@ None of the three is edited once written.
 | `seq` | Its place in the log, given by the door |
 | `event` | `proposed`, `applied` or `rejected` |
 | `change_set` | The change set it is about |
-| `by` | Who caused it: the author, or the owner who accepted or declined |
+| `by` | Who caused it: the author, or whoever accepted or declined |
+| `for` | The owners who did not say yes or no themselves but had it said for them, by whoever decided or by the author; empty when there are none |
 | `at` | When it happened |
 | `reason` | Why; required on `rejected` |
 
@@ -91,6 +92,12 @@ If the metric is certified and someone else owns it, the log gets two, with othe
 { "seq": 430, "event": "applied",  "change_set": "cs:91", "by": "person:owner",    "at": "2026-12-27T15:05:00Z" }
 ```
 
+If that owner has left and a teammate accepts instead, the second entry says so:
+
+```json
+{ "seq": 430, "event": "applied", "change_set": "cs:91", "by": "person:teammate", "for": ["person:owner"], "at": "2026-12-27T15:05:00Z" }
+```
+
 ## What the door checks
 
 `expect`, `base` and `seen` answer different questions.
@@ -110,7 +117,7 @@ The checks run twice: when a change set is written, and again when a waiting one
 
 ## When a change set waits
 
-A change set applies at once, unless its author is not the owner and it does one of these:
+A change set applies at once, unless its author does not [speak for the owner](#who-speaks-for-an-owner) and it does one of these:
 
 - touches a certified object
 - sets an object's `status` to `certified`
@@ -123,12 +130,32 @@ Then it waits, and the current version stays in force until the owner accepts or
 stateDiagram-v2
   [*] --> applied: no other owner has to say yes
   [*] --> proposed: another owner has to say yes
-  proposed --> applied: owner accepts and the checks still hold
-  proposed --> rejected: owner declines, or author withdraws
+  proposed --> applied: accepted for the owner and the checks still hold
+  proposed --> rejected: declined for the owner, or author withdraws
 ```
 
-- **One owner decides.** A change set that would need a yes from more than one owner is refused, and has to be split.
-- **A writer can ask to wait.** Anyone can have a change set held as `proposed` even when it could apply at once. The object's owner decides, or any person if it has no owner.
+- **One person decides.** One yes is enough. A change set that needs a yes for several owners is refused and has to be split, unless one person speaks for all of them.
+- **A writer can ask to wait.** Anyone can have a change set held as `proposed` even when it could apply at once. Whoever speaks for the object's owner decides, or any person if it has no owner.
+
+## Who speaks for an owner
+
+An owner is a person or a team. The first of these that applies decides who can say yes for it:
+
+| The owner is | Who speaks for it |
+|---|---|
+| A person who is here | Only they do |
+| A team | Any one member who is here |
+| A person who has left | Any one member, still here, of a team they were on |
+| Anyone else: a team with no members left, someone who left without a team, or an ID the directory does not know | The steward |
+
+- **People, teams and who has left come from the company directory.** It is loaded, never edited through the door: anyone who could mark an owner as gone could take over their objects.
+- **For someone who has left, the directory must keep the teams they were on.** Many directories drop them when an account is closed, and then everything falls to the steward.
+- **The steward is one person or team, named beside the directory.** They can act only when nobody else can. If nobody speaks for an owner, not even the steward, the change set is refused.
+- **Being away is not leaving.** If something cannot wait for one person, a team should own it.
+- **Leaving changes nothing in the graph.** The person stays the owner, and the object is flagged "needs a new owner". The flag is computed, like "needs re-check", and handing the object over clears it.
+- **An agent never speaks for anyone**, and someone who has left can no longer write or decide.
+- **A new owner must be in the directory and still here.**
+- **Who speaks is looked up when the yes is given.** The log keeps the answer in `for`, so history can be read without knowing who was on which team that day.
 
 ## Links count as part of the object they start from
 
@@ -142,7 +169,7 @@ What a metric points at is part of what it means. So creating, changing or retir
 |---|---|---|
 | `draft` | Every object starts here | Stays draft |
 | `reviewed` | A person who did not make the last edit to its content, nor any edit since it was last reviewed or certified | Applies at once and drops it to draft |
-| `certified` | The owner | Needs the owner's yes, so it stays certified |
+| `certified` | Whoever speaks for the owner | Needs the owner's yes, so it stays certified |
 
 - **Owner is a field on the object.** It names a person or a team. Handing an object over always needs the current owner's yes. Anyone can claim an object that has no owner. An object with no owner cannot be certified.
 - **The drop to draft is a rule, not a record.** It follows from applying the edit, so the log needs no extra entry.

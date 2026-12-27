@@ -25,7 +25,7 @@ flowchart TB
 | Domain knowledge | Processes, metrics, targets, analyses, saved reports | Everyone, agents included |
 | Data | Entities, links and domain events: what has happened and how it connects | Processes, initially a dbt data vault on BigQuery that shapes the data for the Spanner graph |
 | Systems and datastores | Where things happen and where they are stored | System owners |
-| People and teams | Who wrote, who certifies, who owns | Threads through all three |
+| People and teams | Who wrote, who certifies, who owns | Loaded from the company directory; threads through all three |
 
 ## How the method fits each layer
 
@@ -58,6 +58,7 @@ Trust is a status plus evidence, not a vote. The exact rules are in the [record 
 - **Evidence**, computed automatically: does it still point at live lower-layer objects, when was it last verified, what uses it, and for a metric, does its query still run.
 - **Decay**: when something underneath changes, the object is flagged "needs re-check". The flag is computed, and the status stays as it was. Changes in the data layer reach the trust checker through the vault's own change stream.
 - **Conflicts**: two definitions of the same idea both stay, one certified, linked as alternatives.
+- **Owners who have left**: their team speaks for them, or else the steward, and the object is flagged as needing a new owner. See [who speaks for an owner](02-record-format.md#who-speaks-for-an-owner).
 - **Agents**: their writes enter as draft with the agent as source, and anything an agent retrieves carries its status.
 
 ## What this makes possible

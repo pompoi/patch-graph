@@ -1,0 +1,9 @@
+{
+  "steward": "person:dee",
+  "people": {
+    "person:ana": { "teams": ["team:product"] },
+    "person:bo": { "teams": ["team:analytics"], "left": true },
+    "person:cy": { "teams": ["team:analytics"] },
+    "person:dee": { "teams": [] }
+  }
+}

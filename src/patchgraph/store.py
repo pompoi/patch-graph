@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from .graph import Graph, Object
 from .records import Change, ChangeSet
 
-LAYOUT = 2  # raised whenever the tables change
+LAYOUT = 3  # raised whenever the tables change
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS change_set (
@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS change (
 );
 CREATE TABLE IF NOT EXISTS log (
   seq INTEGER PRIMARY KEY, event TEXT NOT NULL CHECK (event IN ('proposed', 'applied', 'rejected')),
-  change_set TEXT NOT NULL REFERENCES change_set (id), "by" TEXT NOT NULL, at TEXT NOT NULL, reason TEXT
+  change_set TEXT NOT NULL REFERENCES change_set (id), "by" TEXT NOT NULL, "for" TEXT NOT NULL,
+  at TEXT NOT NULL, reason TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_proposal ON log (change_set) WHERE event = 'proposed';
 CREATE UNIQUE INDEX IF NOT EXISTS one_outcome ON log (change_set) WHERE event <> 'proposed';
@@ -50,6 +51,7 @@ class Entry:
     event: str
     change_set: str
     by: str
+    for_: tuple[str, ...]  # owners whose yes came from someone speaking for them
     at: str
     reason: str | None
 
@@ -108,10 +110,10 @@ class Store:
             ],
         )
 
-    def log(self, event, change_set, by, at, reason=None):
+    def log(self, event, change_set, by, at, reason=None, for_=()):
         return self.db.execute(
-            'INSERT INTO log (event, change_set, "by", at, reason) VALUES (?, ?, ?, ?, ?)',
-            (event, change_set, by, at, reason),
+            'INSERT INTO log (event, change_set, "by", "for", at, reason) VALUES (?, ?, ?, ?, ?, ?)',
+            (event, change_set, by, _json(sorted(for_)), at, reason),
         ).lastrowid
 
     def change_set(self, id):
@@ -130,7 +132,7 @@ class Store:
 
     def entries(self, change_set=None):
         where, args = ("WHERE change_set = ?", (change_set,)) if change_set else ("", ())
-        return [Entry(*row) for row in self.db.execute(f"SELECT * FROM log {where} ORDER BY seq", args)]
+        return [_entry(row) for row in self.db.execute(f"SELECT * FROM log {where} ORDER BY seq", args)]
 
     def entries_about(self, id):
         """Log entries for every change set with a change to an object or to a link that starts from it."""
@@ -141,7 +143,7 @@ class Store:
                ) ORDER BY seq""",
             {"id": id},
         )
-        return [Entry(*row) for row in rows]
+        return [_entry(row) for row in rows]
 
     def pending(self):
         rows = self.db.execute(
@@ -172,6 +174,11 @@ class Store:
 
     def forget(self, ids):
         self.db.executemany("DELETE FROM object WHERE id = ?", [(id,) for id in ids])
+
+
+def _entry(row):
+    seq, event, change_set, by, for_, at, reason = row
+    return Entry(seq, event, change_set, by, tuple(json.loads(for_)), at, reason)
 
 
 def _json(value):

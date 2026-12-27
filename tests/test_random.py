@@ -7,11 +7,14 @@ import pytest
 
 from helpers import create, edit, link, retire, submission
 from patchgraph.door import Door
+from patchgraph.people import Directory
 from patchgraph.records import Refused
 
 PEOPLE = ["person:ana", "person:bo", "person:cy"]
-WRITERS = [*PEOPLE, "agent:claude"]
-STEPS = 400
+TEAMS = {"person:ana": "team:x", "person:bo": "team:x", "person:cy": "team:y", "person:dee": None}
+WRITERS = [*TEAMS, "agent:claude"]
+OWNERS = [*PEOPLE, *PEOPLE, "team:x", "team:y"]
+STEPS = 800
 
 
 class Writer:
@@ -29,7 +32,7 @@ class Writer:
         things, links = [o for o in live if not o.is_link], [o for o in live if o.is_link]
         way = pick.random()
         if len(things) < 4 or way < 0.08:
-            return create(self.new_id("m"), name=pick.randint(0, 3), owner=pick.choice([None, *PEOPLE]))
+            return create(self.new_id("m"), name=pick.randint(0, 3), owner=pick.choice([None, *OWNERS]))
         this = pick.choice(things)
         base = this.version if pick.random() < 0.9 else max(1, this.version - 1)
         if way < 0.2:
@@ -41,13 +44,31 @@ class Writer:
             return retire(this.id, base, pick.choice([None, pick.choice(things).id]))
         name, value = pick.choice(
             [("name", pick.randint(0, 3)), ("unit", pick.choice([None, "kg", True, 1]))]
-            + [("owner", pick.choice(PEOPLE))]
+            + [("owner", pick.choice(OWNERS))]
             + [("status", s) for s in ["draft"] + ["reviewed"] * 3 + ["certified"] * 3]
         )
         seen = this.fields.get(name) if pick.random() < 0.95 else "stale"
         if seen == value and type(seen) is type(value) and name != "status":
             value = "other"
         return edit(this.id, base, {name: value}, {name: seen})
+
+
+def directory(left):
+    people = {id: {"teams": [team] if team else [], "left": id in left} for id, team in TEAMS.items()}
+    return Directory.parse({"steward": "person:dee", "people": people})
+
+
+def may_speak(who, owner, left):
+    """The rule in the record format, written out again without the package's own version."""
+    if who in left or not who.startswith("person:"):
+        return False
+    if who == owner:
+        return True
+    team = owner if owner.startswith("team:") else TEAMS[owner] if owner in left else None
+    if team is None:
+        return False
+    here = {p for p, t in TEAMS.items() if t == team and p not in left}
+    return who in here if here else who == "person:dee"
 
 
 def content(objects, id):
@@ -87,10 +108,13 @@ def changed_after(door, seen, before):
 
 @pytest.mark.parametrize("seed", range(12))
 def test_random_writes_keep_every_promise(tmp_path, seed):
-    door, writer, tally = Door(tmp_path / "graph.db"), Writer(seed), Counter()
-    pick, editors = writer.random, defaultdict(set)
+    door, writer, tally = Door(tmp_path / "graph.db", people=directory(set())), Writer(seed), Counter()
+    pick, editors, left = writer.random, defaultdict(set), set()
 
     for _ in range(STEPS):
+        if pick.random() < 0.03:
+            left ^= {pick.choice(PEOPLE)}
+            door.people = directory(left)
         before, entries = door.store.load().objects, len(door.store.entries())
         waiting = door.queue()
         actor = pick.choice(WRITERS)
@@ -115,23 +139,33 @@ def test_random_writes_keep_every_promise(tmp_path, seed):
             continue
 
         after, last = door.store.load().objects, door.store.entries()[-1]
+        assert last.by not in left, f"{last.by} acted after leaving"
         assert len(door.store.entries()) == entries + 1
+        cs = door.store.change_set(last.change_set)
+        for owner in last.for_:
+            tally["stand-in"] += 1
+            said = {last.by, cs.by} if last.event == "applied" else {last.by}
+            assert any(may_speak(who, owner, left) for who in said), f"nobody spoke for {owner}"
         if last.event != "applied":
             assert after == before
             continue
-        cs = door.store.change_set(last.change_set)
-        behind = {last.by, cs.by}  # who said yes: the decider and the author
+        voices = {last.by, cs.by}  # who said yes: the decider and the author
+
+        def agreed(owner, voices=voices, last=last):
+            spoken = {who for who in voices if may_speak(who, owner, left)}
+            return bool(spoken) and (owner in spoken or owner in last.for_)
+
         for id, old in before.items():
             changed = content(before, id) != content(after, id)
             if old.status == "certified":
-                assert not changed or old.owner in behind, f"{id} changed without its owner"
+                assert not changed or agreed(old.owner), f"{id} changed without its owner"
                 assert after[id].owner is not None
             elif after[id].status == "certified":
-                assert old.owner in behind, f"{id} certified without its owner"
+                assert agreed(old.owner), f"{id} certified without its owner"
             if old.status == "reviewed" and changed and after[id].status == "reviewed":
                 raise AssertionError(f"{id} was edited and stayed reviewed")
             if old.owner and not old.retired and (after[id].owner != old.owner or after[id].retired):
-                assert old.owner in behind, f"{id} handed over or retired without its owner"
+                assert agreed(old.owner), f"{id} handed over or retired without its owner"
             assert after[id].version - old.version in (0, 1)
             assert not old.retired or after[id] == old
 
@@ -157,3 +191,4 @@ def test_random_writes_keep_every_promise(tmp_path, seed):
     assert {i for i, o in now.items() if o.retired} == retired
     assert door.rebuild() == []
     assert tally["applied"] > 80 and tally["refused"] > 40 and tally["proposed"] > 10 and tally["rejected"] > 2, tally
+    assert tally["stand-in"] > 5, tally

@@ -65,7 +65,17 @@ patchgraph accept cs:3 --as person:bo
 patchgraph history 7f3a:12
 ```
 
-Everything is kept in `patchgraph.db` in the current folder. `patchgraph --help` lists the other commands. To run the tests, install `pytest` and run `python -m pytest`.
+Later, Bo leaves. `examples/people.json` says so, and that Cy was on the same team. Ana wants to rename the metric, and Cy can decide in Bo's place:
+
+```bash
+export PATCHGRAPH_PEOPLE=examples/people.json
+patchgraph submit examples/4-rename.json --as person:ana
+patchgraph queue --as person:cy
+patchgraph accept cs:4 --as person:cy
+patchgraph orphans
+```
+
+`orphans` lists what still needs a new owner. Everything is kept in `patchgraph.db` in the current folder. `patchgraph --help` lists the other commands. To run the tests, install `pytest` and run `python -m pytest`.
 
 ## Whiteboards
 

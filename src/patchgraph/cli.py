@@ -7,6 +7,7 @@ import sqlite3
 import sys
 
 from .door import Door
+from .people import EVERYONE, Directory
 from .records import Refused
 
 DONE, REFUSED, WRONG_USE = 0, 1, 2
@@ -47,6 +48,11 @@ def _parser():
         default=os.environ.get("PATCHGRAPH_DB") or "patchgraph.db",
         help="the graph file (default: $PATCHGRAPH_DB, or patchgraph.db)",
     )
+    parser.add_argument(
+        "--people",
+        default=os.environ.get("PATCHGRAPH_PEOPLE"),
+        help="a JSON file with people and teams (default: $PATCHGRAPH_PEOPLE; without one, nobody has left)",
+    )
     commands = parser.add_subparsers(required=True, metavar="command")
 
     def command(name, run, help, by=None, reason=False, **positional):
@@ -69,17 +75,20 @@ def _parser():
     command("withdraw", _withdraw, "take back your own waiting change set", "required", True, **waiting)
     command("show", _show, "show an object as it is now", id="the object, such as 7f3a:12")
     command("history", _history, "list what happened to an object or a change set", id="7f3a:12 or cs:3")
+    command("orphans", _orphans, "list objects whose owner has left, and who can hand them over")
     command("rebuild", _rebuild, "recompute the current graph from the log and repair any difference")
     return parser
 
 
 def _submit(args):
     submission = _read(args.file)
-    done = Door(args.db).submit(submission, args.by, wait=args.wait)
+    done = Door(args.db, people=_people(args)).submit(submission, args.by, wait=args.wait)
     if done.event == "applied":
         return _applied(done)
     who = " or ".join(sorted(done.deciders)) if done.deciders else "any person"
-    _print(f"{done.change_set} proposed: {'; '.join(done.reasons) or f'waiting for {who}, as asked'}")
+    why = "; ".join(done.reasons) or f"waiting for {who}, as asked"
+    stand_in = done.reasons and done.deciders != done.owners
+    _print(f"{done.change_set} proposed: {why}" + (f"; {who} can decide" if stand_in else ""))
 
 
 def _accept(args):
@@ -110,6 +119,8 @@ def _queue(args):
                 _print(f"{indent}{change.id}  written against version {change.base}, now {now.version}")
         for problem in item.outdated:
             _print(f"{indent}outdated: {problem}")
+        for line in item.standing:
+            _print(indent + line)
 
 
 def _change(change, now):
@@ -138,6 +149,8 @@ def _show(args):
     _print("  ".join(filter(None, parts)))
     if this.is_link:
         _print(f"  from {this.from_} to {this.to}")
+    if view.gone:
+        _print(f"  needs a new owner: {view.gone}")
     for reason in view.recheck:
         _print(f"  needs re-check: {reason}")
     for name, value in sorted(this.fields.items()):
@@ -155,7 +168,22 @@ def _history(args):
         raise Refused([f"nothing is known about {args.id}"])
     for entry in entries:
         reason = entry.reason or door.store.change_set(entry.change_set).reason
-        _print(f"{entry.seq}  {entry.at}  {entry.change_set}  {entry.event}  {entry.by}  {_value(reason)}")
+        _print(f"{entry.seq}  {entry.at}  {entry.change_set}  {entry.event}  {_who(entry)}  {_value(reason)}")
+
+
+def _who(entry):
+    return entry.by + (f" for {' and '.join(entry.for_)}" if entry.for_ else "")
+
+
+def _orphans(args):
+    if not args.people:
+        raise WrongUse("orphans needs --people, a file that says who has left")
+    orphans = _door(args).orphans()
+    if not orphans:
+        _print("Every owner is here.")
+    for orphan in orphans:
+        who = " or ".join(sorted(orphan.speakers)) or "nobody"
+        _print(f"{orphan.object.id}  {orphan.object.kind}  {orphan.gone}, {who} can hand it over")
 
 
 def _rebuild(args):
@@ -171,7 +199,16 @@ def _applied(done):
 def _door(args):
     if not os.path.exists(args.db):
         raise WrongUse(f"no graph at {args.db}; submit a change set to start one")
-    return Door(args.db)
+    return Door(args.db, people=_people(args))
+
+
+def _people(args):
+    if not args.people:
+        return EVERYONE
+    try:
+        return Directory.parse(_read(args.people))
+    except (Refused, ValueError) as error:
+        raise WrongUse(f"cannot use {args.people}: {error}") from None
 
 
 def _read(path):

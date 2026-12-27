@@ -14,7 +14,7 @@ OPS = ("create", "set", "retire")
 VIAS = ("ui", "mcp", "cli", "harvest")
 FIXED = ("id", "kind", "from", "to")  # part of what an object is, not fields
 KEPT = ("version", "retired")
-RESERVED = ("type:", "person:", "agent:", "cs:")
+RESERVED = ("type:", "person:", "agent:", "team:", "cs:")
 
 ID = re.compile(r"[^\s:]+:\S+")
 FIELD_NAME = re.compile(r"\S+")
@@ -65,6 +65,14 @@ class ChangeSet:
 
 def is_person(id):
     return isinstance(id, str) and id.startswith("person:") and bool(ID.fullmatch(id))
+
+
+def is_team(id):
+    return isinstance(id, str) and id.startswith("team:") and bool(ID.fullmatch(id))
+
+
+def is_owner(id):
+    return is_person(id) or is_team(id)
 
 
 def is_writer(id):
@@ -238,8 +246,8 @@ def _field_problems(where, fields):
     if where == "set":
         if "status" in fields and fields["status"] not in STATUSES:
             problems.append(f"status must be one of {', '.join(STATUSES)}")
-        if fields.get("owner") is not None and not is_person(fields["owner"]):
-            problems.append("owner must be a person: ID")
+        if fields.get("owner") is not None and not is_owner(fields["owner"]):
+            problems.append("owner must be a person: or team: ID")
         if fields.get("successor") is not None and not _is_id(fields["successor"]):
             problems.append("successor must be an ID")
     return problems

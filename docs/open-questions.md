@@ -3,7 +3,7 @@
 ## Record format
 
 - Do data types keep their vault name as their ID, such as `type:hub_customer`?
-- Who decides when an object's owner is a team, or has left?
+- Which directory lists people and teams, does it keep the teams of people who have left, and who is the steward?
 - Can a retired object be brought back, or is it always replaced by a new one?
 
 ## Three-layer graph

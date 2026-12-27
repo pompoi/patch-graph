@@ -22,3 +22,9 @@ Newest last. Times are Europe/Copenhagen.
 | 16 | 2026-12-27 16:52 | A change set says how far into the log its author had read (`seen`), and a review or certification fails if something the object points at has changed since | `base` covers the object and its links, not what they point at |
 | 17 | 2026-12-27 16:52 | Nobody who has edited an object since it was last reviewed or certified can review it, and an edit that changes nothing is refused | Otherwise a trivial edit by someone else lets the author review their own work |
 | 18 | 2026-12-27 16:52 | Whoever last edited the content cannot review it, but setting a status is not an edit | Otherwise a reviewer could never clear "needs re-check" |
+| 19 | 2026-12-27 17:41 | Any one member speaks for a team, and never an agent | One yes keeps the queue moving, and the log says who gave it |
+| 20 | 2026-12-27 17:41 | When an owner has left, a member of a team they were on speaks for them; a named steward speaks only when nobody else can | The people nearest the work decide, and nothing is stuck for good |
+| 21 | 2026-12-27 17:41 | People, teams and who has left are loaded from the company directory, never written through the door | Anyone who could mark an owner as gone could take over their objects |
+| 22 | 2026-12-27 17:41 | An owner who has left stays the owner until someone hands the object over; until then it is flagged | Nothing changes hands without a recorded change |
+| 23 | 2026-12-27 17:41 | A log entry says on whose behalf a yes or no was given (`for`) | The directory changes, so the log has to keep who was entitled at the time |
+| 24 | 2026-12-27 17:41 | One person who speaks for several owners can decide a change set that needs them all. Adjusts 13 | Splitting it would only ask the same person twice |

@@ -4,10 +4,11 @@ Pure functions over the current graph. They follow docs/02-record-format.md.
 """
 
 from .graph import apply, edits_content, touched
+from .people import EVERYONE
 from .records import VOUCHED, Refused, is_person, same
 
 
-def check(graph, cs):
+def check(graph, cs, people=EVERYONE):
     """Refuse a change set that does not fit the current graph.
 
     Runs when a change set is written, and again when a waiting one is accepted.
@@ -22,31 +23,32 @@ def check(graph, cs):
     if not problems:
         after = graph.copy()
         apply(after, cs, seq=0)
-        problems = _ends(graph, after, cs) + _status(graph, after, cs)
+        problems = _ends(graph, after, cs) + _status(graph, after, cs) + _new_owners(cs, people)
     if not problems:
-        owners = required(graph, cs)
-        if len(owners) > 1:
-            problems = [f"this needs a yes from {' and '.join(sorted(owners))}; split it, one change set per owner"]
+        problems = _askable(required(graph, cs, people), people)
     if problems:
         raise Refused(problems, {id: describe(graph.get(id)) for id in sorted(wrong) if graph.get(id)})
 
 
-def required(graph, cs):
-    """The owners, other than the author, whose yes the change set needs."""
-    return {owner for owner, _ in _yeses(graph, cs)}
+def required(graph, cs, people=EVERYONE):
+    """The owners whose yes the change set still needs. The author has given it for whoever they speak for."""
+    return {owner for owner, _ in _claims(graph, cs) if cs.by not in people.speakers(owner)}
 
 
-def reasons(graph, cs):
+def reasons(graph, cs, people=EVERYONE):
     """Why a change set has to wait. Empty when nothing requires it."""
-    return [reason for _, reason in _yeses(graph, cs)]
+    owners = required(graph, cs, people)
+    found = [(people.gone(owner), reason) for owner, reason in _claims(graph, cs) if owner in owners]
+    return [f"{reason} ({gone})" if gone else reason for gone, reason in found]
 
 
-def _yeses(graph, cs):
+def _claims(graph, cs):
+    """Each owner whose yes the change set takes, whoever wrote it, and why."""
     changes = {change.id: change for change in cs.changes}
     found = []
     for id in sorted(touched(graph, cs)):
         before, change = graph.get(id), changes.get(id)
-        if before is None or before.owner in (None, cs.by):
+        if before is None or before.owner is None:
             continue
         only = f"only its owner, {before.owner}, can"
         if before.status == "certified":
@@ -60,13 +62,52 @@ def _yeses(graph, cs):
     return found
 
 
-def deciders(graph, cs):
-    """Who may accept or decline a waiting change set. None means any person."""
-    owners = required(graph, cs)
-    if owners:
-        return owners
+def asked(graph, cs, people=EVERYONE):
+    """The owners a waiting change set is put to: those it needs, or else those of whatever it touches."""
     new = {change.id: change.set.get("owner") for change in cs.changes if change.op == "create"}
-    return {new[id] if id in new else graph.get(id).owner for id in touched(graph, cs)} - {None} or None
+    touches = {new[id] if id in new else graph.get(id).owner for id in touched(graph, cs)} - {None}
+    return required(graph, cs, people) or touches
+
+
+def deciders(graph, cs, people=EVERYONE):
+    """Who may accept or decline a waiting change set. None means any person, and an empty set nobody."""
+    owners = asked(graph, cs, people)
+    if not owners:
+        return None
+    speakers = [people.speakers(owner) for owner in owners]
+    if required(graph, cs, people):
+        # when nobody speaks for all of them it cannot be accepted, but any of them may still decline it
+        return set.intersection(*speakers) or set.union(*speakers)
+    return set.union(*speakers)
+
+
+def spoken_for(graph, cs, people, author=False, decider=None):
+    """The owners who did not say yes or no themselves, but had it said for them."""
+    owners, voices = set(), {decider}
+    if decider:
+        owners |= {owner for owner in asked(graph, cs, people) if decider in people.speakers(owner)}
+    if author:
+        owners |= {owner for owner, _ in _claims(graph, cs)}
+        voices.add(cs.by)
+    return {owner for owner in owners if owner not in voices or people.gone(owner)}
+
+
+def _askable(owners, people):
+    silent = sorted(owner for owner in owners if not people.speakers(owner))
+    if silent:
+        return [f"nobody can speak for {owner}{_because(people.gone(owner))}" for owner in silent]
+    if len(owners) > 1 and not set.intersection(*(people.speakers(owner) for owner in owners)):
+        return [f"this needs a yes from {' and '.join(sorted(owners))}; split it, one change set per owner"]
+    return []
+
+
+def _because(gone):
+    return f": {gone}" if gone else ""
+
+
+def _new_owners(cs, people):
+    named = [(change.id, change.set["owner"]) for change in cs.changes if change.set.get("owner")]
+    return [f"{id}: cannot be given to an owner who is not here: {people.gone(o)}" for id, o in named if people.gone(o)]
 
 
 def describe(object):

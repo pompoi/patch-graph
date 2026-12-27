@@ -3,11 +3,12 @@ from pathlib import Path
 
 import pytest
 
-from helpers import ANA, BO, BOT, create, edit, retire, submission
+from helpers import ANA, BO, BOT, CY, create, edit, retire, submission
 from patchgraph.cli import main
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
-CREATE, CERTIFY, TIGHTEN = (str(p) for p in sorted(EXAMPLES.glob("*.json")))
+CREATE, CERTIFY, TIGHTEN, RENAME = (str(p) for p in sorted(EXAMPLES.glob("[0-9]*.json")))
+PEOPLE = str(EXAMPLES / "people.json")
 
 
 @pytest.fixture
@@ -57,6 +58,38 @@ def test_the_examples_tell_the_story_in_the_readme(run):
     history = run("history", "7f3a:12").splitlines()
     assert len(history) == 4 and "proposed" in history[2] and "applied" in history[3] and BO in history[3]
     assert run("rebuild") == "The current graph matches the log.\n"
+
+
+def test_the_second_story_in_the_readme(run, monkeypatch):
+    certified(run)
+    run("submit", TIGHTEN, "--as", BO)
+    assert run("--people", PEOPLE, "submit", RENAME, "--as", ANA) == (
+        "cs:4 proposed: 7f3a:12 is certified and owned by person:bo (person:bo has left); person:cy can decide\n"
+    )
+    monkeypatch.setenv("PATCHGRAPH_PEOPLE", PEOPLE)
+    assert "you can decide as a member of team:analytics, because person:bo has left" in run("queue", "--as", CY)
+    assert run("orphans") == "7f3a:12  metric  person:bo has left, person:cy can hand it over\n"
+    assert "needs a new owner: person:bo has left" in run("show", "7f3a:12")
+    run("accept", "cs:4", "--as", CY)
+    assert "applied  person:cy for person:bo" in run("history", "cs:4")
+    assert "has left" in run("submit", RENAME, "--as", BO, code=1)
+
+
+def test_nothing_needs_a_new_owner_once_handed_over(run, send, monkeypatch):
+    certified(run)
+    assert "--people" in run("orphans", code=2)
+    monkeypatch.setenv("PATCHGRAPH_PEOPLE", PEOPLE)
+    send(edit("7f3a:12", 2, {"owner": CY}, {"owner": BO}), by=CY)
+    assert run("orphans") == "Every owner is here.\n"
+
+
+@pytest.mark.parametrize("content", ["{", "[]", '{"people": {"ana": {}}}', '{"people": {}, "people": {}}'])
+def test_a_bad_people_file_stops_everything(run, tmp_path, content):
+    certified(run)
+    path = tmp_path / "people.json"
+    path.write_text(content)
+    assert "people.json" in run("--people", path, "queue", code=2)
+    assert "nowhere.json" in run("--people", tmp_path / "nowhere.json", "queue", code=2)
 
 
 def test_decline_and_withdraw(run):

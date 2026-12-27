@@ -30,12 +30,13 @@ Python because dbt is written in it, so harvesters could call the door directly.
 
 ## Commands
 
-`submit`, `queue`, `accept`, `decline`, `withdraw`, `show`, `history`, `rebuild`. The user is named with `--as`.
+`submit`, `queue`, `accept`, `decline`, `withdraw`, `show`, `history`, `orphans`, `rebuild`. The user is named with `--as`, and the directory of people and teams with `--people`.
 
 ## Left out
 
-- A UI, MCP, the dbt vault, Spanner and team owners.
+- A UI, MCP, the dbt vault and Spanner.
 - Sign-in: `--as` trusts the name it is given.
+- A real directory: people and teams are read from a JSON file, such as `examples/people.json`.
 - An ontology: `schema` is recorded, not checked.
 - "Needs re-check" for changes in the vault. It covers links between objects in the graph.
 
@@ -48,14 +49,16 @@ The door needs an answer to each of these. They are choices made for the prototy
 | Question | In the prototype |
 |---|---|
 | Who gives a change set its `id` and `at`? | The door. Object IDs come from the writer |
-| Who is a person and who an agent? | The prefix: `person:` or `agent:`. There is no people graph yet |
+| Who is a person and who an agent? | The prefix: `person:` or `agent:`. With a directory, a person must be in it; agents are not checked against it |
+| What if no directory is given? | Every person speaks for themselves, nobody has left, and a team cannot own anything |
+| What if a change set asks to wait but nobody could decide it? | It is refused |
 | What can a field hold? | Text, a number, true or false, or a list. Not an object: use a dotted name such as `target.filter`, so that two writers cannot reach the same value by different names |
 | How is a field cleared? | Set it to `null`. A missing field and `null` are the same |
 | Do links have an owner and a status? | No. They follow the object they start from |
 | What can a link point at? | A live object in the graph, or a `type:` ID, which is not checked because the vault is left out |
 | What can a retired object still take? | Nothing |
 | Can a new object start as certified? | No. It starts as draft, and a second change set certifies it |
-| Whose yes counts when a writer asked to wait and no yes is required? | Any owner of an object it touches, or any person if none has an owner |
+| Whose yes counts when a writer asked to wait and no yes is required? | Whoever speaks for any owner of an object it touches, or any person if none has an owner |
 | Does a status change count as "something changed" for objects that point there? | No, only edits to content do |
 | Can a review also edit the object? | No. The edit and the review are two change sets |
 
@@ -71,6 +74,8 @@ All seven things held for the rules as first written, but the rules themselves h
 | 4 | An agent sets a name to the value it already has, and the real author may then review their own work | Only the last editor is kept from reviewing | Nobody who has edited the object since it was last reviewed or certified can review it, and an edit that changes nothing is refused |
 | 5 | A reviewer can never clear "needs re-check" | Read literally, reviewing makes the reviewer the writer of the current version | Say "did not last edit its content". The prototype already reads it this way |
 
+Teams, people who have left and the steward were added later the same day, as decisions 19 to 24.
+
 Smaller gaps in the prototype itself, left as they are:
 
 - Linking a certified object to something created after it was certified flags it for re-check at once.
@@ -79,3 +84,4 @@ Smaller gaps in the prototype itself, left as they are:
 - `rebuild` does not notice a stored `1` that was damaged into `true`.
 - The history tables refuse edits and deletes, but not a deliberate `INSERT OR REPLACE` typed into the database.
 - The history of an object can include a link that a declined change set proposed for it, and that was later created elsewhere under the same ID.
+- The directory is read afresh for each command, but nothing notices if the file is old or incomplete. Someone missing from it counts as gone, so the steward can act for them.
