@@ -14,9 +14,9 @@ def check(graph, cs, people=EVERYONE):
     Runs when a change set is written, and again when a waiting one is accepted.
     """
     problems, wrong = [], set()
-    created = {change.id for change in cs.changes if change.op == "create"}
+    arriving = {change.id for change in cs.changes if change.op in ("create", "restore")}
     for change in cs.changes:
-        found = _exists(graph, change, created) or _fits(graph, change)
+        found = _exists(graph, change, arriving) or _fits(graph, change)
         problems += [f"{change.id}: {problem}" for problem in found]
         if found:
             wrong.add(change.id)
@@ -51,7 +51,9 @@ def _claims(graph, cs):
         if before is None or before.owner is None:
             continue
         only = f"only its owner, {before.owner}, can"
-        if before.status == "certified":
+        if change and change.op == "restore":
+            found.append((before.owner, f"{only} restore {id}"))
+        elif before.status == "certified":
             found.append((before.owner, f"{id} is certified and owned by {before.owner}"))
         elif change and change.op == "retire":
             found.append((before.owner, f"{only} retire {id}"))
@@ -114,19 +116,21 @@ def describe(object):
     return {"version": object.version, "retired": object.retired, "fields": dict(object.fields)}
 
 
-def _exists(graph, change, created):
+def _exists(graph, change, arriving):
     this = graph.get(change.id)
     if change.op == "create":
         if this:
             return ["already exists; IDs are never reused"]
-        if change.from_ and not graph.get(change.from_) and change.from_ not in created:
+        if change.from_ and not graph.get(change.from_) and change.from_ not in arriving:
             return [f"from {change.from_} does not exist"]
         return []
     if this is None:
         return ["does not exist"]
-    if this.retired:
-        return ["is retired and takes no more changes"]
-    if this.is_link and graph.get(this.from_).retired:
+    if change.op == "restore" and not this.retired:
+        return ["is not retired"]
+    if this.retired and change.op != "restore":
+        return ["is retired and takes no changes; restore it first"]
+    if this.is_link and graph.get(this.from_).retired and this.from_ not in arriving:
         return [f"starts from {this.from_}, which is retired"]
     return []
 
@@ -149,20 +153,21 @@ def _fits(graph, change):
 
 
 def _speaks_for_whole(change):
-    return change.op == "retire" or change.set.get("status") in VOUCHED
+    return change.op in ("retire", "restore") or change.set.get("status") in VOUCHED
 
 
 def _ends(graph, after, cs):
     """Links and successors must lead to live objects once everything has applied."""
     problems = []
     for change in cs.changes:
-        if change.op == "create" and change.from_:
-            problems += _live(after, change.id, "from", change.from_)
-            if change.to.startswith("type:"):
-                missing = after.vault.missing(change.to)
-                problems += [f"{change.id}: {missing}"] if missing else []
+        this = after.get(change.id)
+        if change.op in ("create", "restore") and this.is_link:
+            problems += _live(after, this.id, "from", this.from_)
+            if this.to.startswith("type:"):
+                missing = after.vault.missing(this.to)
+                problems += [f"{this.id}: {missing}"] if missing else []
             else:
-                problems += _live(after, change.id, "to", change.to)
+                problems += _live(after, this.id, "to", this.to)
         if change.set.get("successor"):
             problems += _live(after, change.id, "successor", change.set["successor"])
     return problems

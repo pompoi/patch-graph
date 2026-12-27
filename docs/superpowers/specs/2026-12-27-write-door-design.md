@@ -56,7 +56,7 @@ The door needs an answer to each of these. They are choices made for the prototy
 | How is a field cleared? | Set it to `null`. A missing field and `null` are the same |
 | Do links have an owner and a status? | No. They follow the object they start from |
 | What can a link point at? | A live object in the graph, or a `type:` ID. Types are checked once a dbt manifest has been loaded; before that, any is accepted |
-| What can a retired object still take? | Nothing |
+| What can a retired object still take? | Only `restore` |
 | Can a new object start as certified? | No. It starts as draft, and a second change set certifies it |
 | Whose yes counts when a writer asked to wait and no yes is required? | Whoever speaks for any owner of an object it touches, or any person if none has an owner |
 | Does a status change count as "something changed" for objects that point there? | No, only edits to content do |
@@ -74,7 +74,7 @@ All seven things held for the rules as first written, but the rules themselves h
 | 4 | An agent sets a name to the value it already has, and the real author may then review their own work | Only the last editor is kept from reviewing | Nobody who has edited the object since it was last reviewed or certified can review it, and an edit that changes nothing is refused |
 | 5 | A reviewer can never clear "needs re-check" | Read literally, reviewing makes the reviewer the writer of the current version | Say "did not last edit its content". The prototype already reads it this way |
 
-Teams, people who have left and the steward were added later the same day, as decisions 19 to 24, and data types as decisions 25 to 27.
+Teams, people who have left and the steward were added later the same day, as decisions 19 to 24, data types as decisions 25 to 27, and `restore` as decision 28.
 
 Smaller gaps in the prototype itself, left as they are:
 

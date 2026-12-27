@@ -77,7 +77,7 @@ def apply(graph, cs, seq):
     """Apply a change set to `graph` in place. Returns the IDs that changed."""
     ids, content = touched(graph, cs), edits_content(graph, cs)
     existing = {id for id in ids if graph.get(id)}
-    sets_status = {change.id for change in cs.changes if "status" in change.set}
+    sets_status = {change.id for change in cs.changes if "status" in change.set or change.op == "restore"}
     vouched = {change.id for change in cs.changes if change.set.get("status") in VOUCHED}
 
     for change in cs.changes:
@@ -86,10 +86,14 @@ def apply(graph, cs, seq):
             graph.objects[change.id] = Object(
                 change.id, change.kind, change.from_, change.to, fields=merge(fields, change.set), status_seq=seq
             )
+            continue
+        old = graph.get(change.id)
+        if change.op == "restore":  # back as a draft that nothing has replaced
+            fresh = {"successor": None} if old.is_link else {"successor": None, "status": "draft"}
+            graph.objects[change.id] = replace(old, fields=merge(old.fields, fresh), retired=False)
         else:
-            old = graph.get(change.id)
             graph.objects[change.id] = replace(
-                old, fields=merge(old.fields, change.set), retired=old.retired or change.op == "retire"
+                old, fields=merge(old.fields, change.set), retired=change.op == "retire"
             )
 
     for id in ids:

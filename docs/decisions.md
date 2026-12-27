@@ -31,3 +31,4 @@ Newest last. Times are Europe/Copenhagen.
 | 25 | 2026-12-27 18:44 | A data type's ID is the first name its table had. After a rename, `graph_id` in the table's dbt meta keeps it | Readable without a lookup, and a rename does not break every link to it |
 | 26 | 2026-12-27 18:44 | The list of types is loaded from dbt, and the door refuses links to types that are not in it | The vault is the data layer's own write door, and a mistyped ID should not get in |
 | 27 | 2026-12-27 18:44 | A type that disappears is flagged on whatever points at it, together with the types that appeared at the same time | A forgotten `graph_id` looks like a type going and another coming |
+| 28 | 2026-12-27 19:12 | A retired object can be restored under its old ID, as a draft, with its owner's yes. Adjusts 15 | A mistake should not cost the ID, the history and every link; coming back certified would vouch for something nobody has looked at |

@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 
 import pytest
 
-from helpers import create, edit, link, retire, submission
+from helpers import create, edit, link, restore, retire, submission
 from patchgraph.door import Door
 from patchgraph.people import Directory
 from patchgraph.records import Refused
@@ -33,6 +33,10 @@ class Writer:
         way = pick.random()
         if len(things) < 4 or way < 0.08:
             return create(self.new_id("m"), name=pick.randint(0, 3), owner=pick.choice([None, *OWNERS]))
+        gone = [o for o in objects.values() if o.retired]
+        if gone and pick.random() < 0.08:
+            old = pick.choice(gone)
+            return restore(old.id, old.version if pick.random() < 0.9 else max(1, old.version - 1))
         this = pick.choice(things)
         base = this.version if pick.random() < 0.9 else max(1, this.version - 1)
         if way < 0.2:
@@ -88,6 +92,9 @@ def replay(door):
             fields.setdefault(change.id, {}).update(change.set)
             if change.op == "retire":
                 retired.add(change.id)
+            if change.op == "restore":
+                retired.remove(change.id)
+                fields[change.id]["successor"] = None
     clean = {i: {k: v for k, v in f.items() if v is not None and k != "status"} for i, f in fields.items()}
     return clean, retired
 
@@ -167,7 +174,13 @@ def test_random_writes_keep_every_promise(tmp_path, seed):
             if old.owner and not old.retired and (after[id].owner != old.owner or after[id].retired):
                 assert agreed(old.owner), f"{id} handed over or retired without its owner"
             assert after[id].version - old.version in (0, 1)
-            assert not old.retired or after[id] == old
+            if old.retired and after[id] != old:
+                tally["restored"] += 1
+                assert any(c.id == id and c.op == "restore" and c.base == old.version for c in cs.changes)
+                assert not after[id].retired and after[id].status == (None if old.is_link else "draft")
+                assert old.owner is None or agreed(old.owner), f"{id} restored without its owner"
+            if after[id].is_link and changed and not after[id].retired:
+                assert not after[after[id].from_].retired, f"{id} changed while its start is retired"
 
         for change in cs.changes:
             if change.set.get("status") in ("reviewed", "certified"):
@@ -191,4 +204,4 @@ def test_random_writes_keep_every_promise(tmp_path, seed):
     assert {i for i, o in now.items() if o.retired} == retired
     assert door.rebuild() == []
     assert tally["applied"] > 80 and tally["refused"] > 40 and tally["proposed"] > 10 and tally["rejected"] > 2, tally
-    assert tally["stand-in"] > 5, tally
+    assert tally["stand-in"] > 5 and tally["restored"] > 2, tally

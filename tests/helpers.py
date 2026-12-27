@@ -25,6 +25,10 @@ def retire(id, base, successor=None):
     return change
 
 
+def restore(id, base):
+    return {"id": id, "op": "restore", "base": base}
+
+
 def submission(*changes, reason="because", schema="1", seen=0):
     """`seen` 0 is honest only while the object points at nothing in the graph that could have changed."""
     return {"reason": reason, "schema": schema, "seen": seen, "changes": list(changes)}

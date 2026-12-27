@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 STATUSES = ("draft", "reviewed", "certified")
 VOUCHED = ("reviewed", "certified")  # someone stands behind the object as it is
-OPS = ("create", "set", "retire")
+OPS = ("create", "set", "retire", "restore")
 VIAS = ("ui", "mcp", "cli", "harvest")
 FIXED = ("id", "kind", "from", "to")  # part of what an object is, not fields
 KEPT = ("version", "retired")
@@ -24,6 +24,7 @@ CHANGE_KEYS = {
     "create": {"id", "op", "kind", "from", "to", "set"},
     "set": {"id", "op", "base", "set", "expect"},
     "retire": {"id", "op", "base", "set", "expect"},
+    "restore": {"id", "op", "base"},
 }
 
 

@@ -130,6 +130,8 @@ def _change(change, now):
     if change.op == "create":
         fields = [f"{change.id}  {name}: null → {_value(new)}" for name, new in change.set.items()]
         return [f"{change.id}  create {_what(change)}", *fields]
+    if change.op == "restore":
+        return [f"{change.id}  restore {_what(now)}"]
     if change.op == "retire":
         successor = change.set.get("successor")
         return [f"{change.id}  retire {_what(now)}" + (f", succeeded by {successor}" if successor else "")]

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from helpers import ANA, BO, BOT, CY, create, edit, retire, submission
+from helpers import ANA, BO, BOT, CY, create, edit, restore, retire, submission
 from patchgraph.cli import main
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
@@ -135,6 +135,15 @@ def test_a_bad_people_file_stops_everything(run, tmp_path, content):
     path.write_text(content)
     assert "people.json" in run("--people", path, "queue", code=2)
     assert "nowhere.json" in run("--people", tmp_path / "nowhere.json", "queue", code=2)
+
+
+def test_a_waiting_restore_reads_well(run, send):
+    certified(run)
+    send(retire("7f3a:12", 2), by=BO)
+    assert "only its owner, person:bo, can restore 7f3a:12" in send(restore("7f3a:12", 3), by=ANA)
+    assert "      7f3a:12  restore metric\n" in run("queue")
+    run("accept", "cs:4", "--as", BO)
+    assert "7f3a:12  metric  version 4  draft  owned by person:bo" in run("show", "7f3a:12")
 
 
 def test_decline_and_withdraw(run):

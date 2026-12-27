@@ -27,7 +27,7 @@ None of the three is edited once written.
 | Field | Meaning | Example |
 |---|---|---|
 | `id` | The object this changes; never reused | `7f3a:12` |
-| `op` | `create`, `set` or `retire`; nothing is deleted | `set` |
+| `op` | `create`, `set`, `retire` or `restore`; nothing is deleted | `set` |
 | `kind` | On create only: what the object is | `metric`, or `link:uses` |
 | `from`, `to` | On a link's create only: its two ends | `7f3a:12` to `type:hub_customer` |
 | `base` | Object version it was written against; not on create | `7` |
@@ -103,8 +103,8 @@ If that owner has left and a teammate accepts instead, the second entry says so:
 Each check answers a different question.
 
 - **`expect`: does this edit still fit?** It names every field in `set`, with `null` for a field that had no value. It may also name other fields the edit relies on. Every value must match the current graph.
-- **`base`: did the writer see the whole object as it is now?** It must match the current version when the change speaks for the whole object: `retire`, or setting `status` to `reviewed` or `certified`. On any other change it is only recorded, so a reviewer can see what has changed since.
-- **Does a new link lead somewhere?** Both ends must exist, and a [data type](03-three-layer-graph.md#ids-for-data-types) must be in the vault.
+- **`base`: did the writer see the whole object as it is now?** It must match the current version when the change speaks for the whole object: `retire`, `restore`, or setting `status` to `reviewed` or `certified`. On any other change it is only recorded, so a reviewer can see what has changed since.
+- **Does a new or restored link lead somewhere?** Both ends must exist and not be retired, and a [data type](03-three-layer-graph.md#ids-for-data-types) must be in the vault.
 - **`seen`: did the writer see what the object points at?** It is checked when a change sets `status` to `reviewed` or `certified`. Nothing the object points at may have had its content changed after that log entry.
 
 An edit that changes nothing is refused: every field in `set` must differ from `expect`. The one exception is setting `reviewed` or `certified` again, which clears a re-check.
@@ -123,7 +123,7 @@ A change set applies at once, unless its author does not [speak for the owner](#
 - touches a certified object
 - sets an object's `status` to `certified`
 - changes the `owner` of an object that has one
-- retires an object that has an owner
+- retires or restores an object that has an owner
 
 Then it waits, and the current version stays in force until the owner accepts or declines. The author can also withdraw it, which is logged as `rejected` by the author.
 
@@ -162,6 +162,18 @@ An owner is a person or a team. The first of these that applies decides who can 
 
 What a metric points at is part of what it means. So creating, changing or retiring a link touches the object at its `from` end: it adds a version to that object, waits if that object is certified, and drops it to draft if it is reviewed. The object at the `to` end is not touched, so anyone can link a report to a certified metric.
 
+## Retiring and restoring
+
+A retired object keeps its ID and history but takes no changes, except `restore`:
+
+- **It comes back as a draft**, under the same ID, with the fields it had. This follows from applying it, so the change carries only `id`, `op` and `base`.
+- **Its own links come back with it**, unless they were retired separately. Those need a `restore` of their own, which can be in the same change set.
+- **Its `successor` is cleared**, since nothing replaces it any more. Links that were moved to the successor stay there.
+- **What points at it stays flagged** "needs re-check" until someone reviews or certifies that object again.
+- **Restoring counts as an edit**, so whoever restored it cannot also review it.
+
+`create` still refuses an ID that has ever been used.
+
 ## Status
 
 `status` is an ordinary field, changed by ordinary change sets.
@@ -181,7 +193,7 @@ What a metric points at is part of what it means. So creating, changing or retir
 - **Sparse patch, not full version.** Each change carries only the fields it sets. Two people editing different fields both land, and the record is itself the diff, which makes an agent's edit reviewable. The "latest full version" of every object falls out as the current-state tables.
 - **Two levels.** `by`, `at` and `reason` sit on the change set, so a write that touches a metric and its link is reviewed and applied as one unit.
 - **Events, not a state field.** A state on the change set would have to be edited when the owner decides, and the log is never edited.
-- **Three operations.** Nothing is deleted. Merging two objects is a `retire` that sets `successor` to the one that remains.
+- **Four operations.** Nothing is deleted, and what is retired can be restored. Merging two objects is a `retire` that sets `successor` to the one that remains.
 - **Links are objects.** A link has its own ID, with `from` and `to` fixed at creation.
 - **Order comes from the log.** `seq` is given by the door, so history never depends on anyone's clock.
 
