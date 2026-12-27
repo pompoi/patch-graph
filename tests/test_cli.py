@@ -99,7 +99,14 @@ def test_the_queue_shows_every_kind_of_change(run, send):
     send(retire("7f3a:12", 1, None), by=BOT, wait=True)
     text = run("queue")
     assert "m:1  create metric" in text and 'name: null → "a"' in text
-    assert "7f3a:13  retire" in text and "7f3a:12  retire" in text
+    assert "7f3a:13  retire link:uses from 7f3a:12 to type:hub_customer" in text
+    assert "7f3a:12  retire metric" in text
+
+
+def test_the_queue_names_the_object_a_changed_link_belongs_to(run, send):
+    run("submit", CREATE, "--as", BO)
+    send(edit("7f3a:13", 1, {"note": "x"}, {"note": None}), by=BOT, wait=True)
+    assert '7f3a:13 (link:uses from 7f3a:12 to type:hub_customer)  note: null → "x"' in run("queue")
 
 
 def test_text_from_a_writer_cannot_disguise_itself(run, send):
@@ -128,6 +135,14 @@ def test_wrong_use(run, tmp_path, monkeypatch):
     assert "graph.db" in run("queue", code=2)
     monkeypatch.setenv("PATCHGRAPH_DB", str(tmp_path / "nowhere" / "graph.db"))
     assert "nowhere" in run("submit", CREATE, "--as", BO, code=2)
+
+
+def test_an_empty_file_name_is_not_a_place_to_keep_a_graph(run, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert "--db" in run("--db", "", "submit", CREATE, "--as", BO, code=2)
+    monkeypatch.setenv("PATCHGRAPH_DB", "")
+    run("submit", CREATE, "--as", BO)
+    assert (tmp_path / "patchgraph.db").exists()
 
 
 def test_asking_for_something_that_is_not_there(run):

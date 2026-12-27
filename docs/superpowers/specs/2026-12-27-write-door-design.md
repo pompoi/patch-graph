@@ -58,3 +58,24 @@ The door needs an answer to each of these. They are choices made for the prototy
 | Whose yes counts when a writer asked to wait and no yes is required? | Any owner of an object it touches, or any person if none has an owner |
 | Does a status change count as "something changed" for objects that point there? | No, only edits to content do |
 | Who "wrote the current version" for the review rule? | Whoever last edited the content. Marking an object reviewed is not writing it |
+
+## What it found
+
+All seven things hold for the rules as written. The rules themselves have these weak spots, each reproduced with the prototype. Nothing here has been changed in the record format.
+
+| # | What can happen today | Why | Suggested rule |
+|---|---|---|---|
+| 1 | Ana makes herself the owner of Bo's draft or reviewed metric, then certifies it | Only certified objects wait, and ownership is a field like any other | Changing the owner of an object that has one always needs that owner's yes |
+| 2 | Anyone, agents included, retires a reviewed metric that Bo owns, and nothing can bring it back | Same, and a retired object takes no more changes | Retiring an object that has an owner always needs that owner's yes |
+| 3 | Bo certifies a report without knowing that the metric it uses has just changed, and no re-check flag appears | `base` covers the object and its links, not what the links point at | A certification or review says how far into the log its author had read, and fails if anything the object points at has changed since |
+| 4 | An agent sets a name to the value it already has, and the real author may then review their own work | Only the last editor is kept from reviewing | Nobody who has edited the object since it was last reviewed or certified can review it, and an edit that changes nothing is refused |
+| 5 | A reviewer can never clear "needs re-check" | Read literally, reviewing makes the reviewer the writer of the current version | Say "did not last edit its content". The prototype already reads it this way |
+
+Smaller gaps in the prototype itself, left as they are:
+
+- Linking a certified object to something created after it was certified flags it for re-check at once.
+- The re-check flag for a retired target stays until the link is changed, even if the owner certifies again.
+- Output cut off by another program, such as `| head -1`, and input that is not valid text end in a Python error. No data is affected.
+- `rebuild` does not notice a stored `1` that was damaged into `true`.
+- The history tables refuse edits and deletes, but not a deliberate `INSERT OR REPLACE` typed into the database.
+- The history of an object can include a link that a declined change set proposed for it, and that was later created elsewhere under the same ID.

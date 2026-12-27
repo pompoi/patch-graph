@@ -22,6 +22,8 @@ def main(argv=None):
             stream.reconfigure(errors="backslashreplace")  # a terminal that cannot show an arrow still works
     args = _parser().parse_args(argv)
     try:
+        if not args.db:
+            raise WrongUse("--db needs a file name")
         args.run(args)
     except Refused as refused:
         for problem in refused.problems:
@@ -42,7 +44,7 @@ def _parser():
     parser = argparse.ArgumentParser(prog="patchgraph", description=__doc__)
     parser.add_argument(
         "--db",
-        default=os.environ.get("PATCHGRAPH_DB", "patchgraph.db"),
+        default=os.environ.get("PATCHGRAPH_DB") or "patchgraph.db",
         help="the graph file (default: $PATCHGRAPH_DB, or patchgraph.db)",
     )
     commands = parser.add_subparsers(required=True, metavar="command")
@@ -101,24 +103,29 @@ def _queue(args):
         _print(f"{cs.id}  {cs.by}  {_value(cs.reason)}")
         indent = " " * (len(cs.id) + 2)
         for change in cs.changes:
-            for line in _change(change):
+            now = item.objects.get(change.id)
+            for line in _change(change, now):
                 _print(indent + line)
-            now = item.versions.get(change.id)
-            if change.base and change.base != now:
-                _print(f"{indent}{change.id}  written against version {change.base}, now {now}")
+            if now and change.base and change.base != now.version:
+                _print(f"{indent}{change.id}  written against version {change.base}, now {now.version}")
         for problem in item.outdated:
             _print(f"{indent}outdated: {problem}")
 
 
-def _change(change):
-    if change.op == "set":
-        return [f"{change.id}  {name}: {_value(change.expect[name])} → {_value(new)}" for name, new in change.set.items()]
+def _change(change, now):
+    """What a change would do. A link is shown with its ends, since it is part of the object it starts from."""
+    if change.op == "create":
+        fields = [f"{change.id}  {name}: null → {_value(new)}" for name, new in change.set.items()]
+        return [f"{change.id}  create {_what(change)}", *fields]
     if change.op == "retire":
         successor = change.set.get("successor")
-        return [f"{change.id}  retire" + (f", succeeded by {successor}" if successor else "")]
-    ends = f" from {change.from_} to {change.to}" if change.from_ else ""
-    fields = [f"{change.id}  {name}: null → {_value(new)}" for name, new in change.set.items()]
-    return [f"{change.id}  create {change.kind}{ends}", *fields]
+        return [f"{change.id}  retire {_what(now)}" + (f", succeeded by {successor}" if successor else "")]
+    name = f"{change.id} ({_what(now)})" if now.is_link else change.id
+    return [f"{name}  {key}: {_value(change.expect[key])} → {_value(new)}" for key, new in change.set.items()]
+
+
+def _what(thing):
+    return f"{thing.kind} from {thing.from_} to {thing.to}" if thing.from_ else thing.kind
 
 
 def _show(args):

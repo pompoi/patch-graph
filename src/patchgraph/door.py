@@ -23,7 +23,7 @@ class Waiting:
     change_set: ChangeSet
     deciders: set[str] | None
     outdated: list[str]  # why it no longer fits; empty when it does
-    versions: dict[str, int]  # the versions its objects are at now
+    objects: dict[str, Object]  # what it changes, as it is now; new objects are missing
 
 
 @dataclass(frozen=True)
@@ -100,8 +100,8 @@ class Door:
             for cs in self.store.pending():
                 deciders = rules.deciders(graph, cs)
                 if by is None or _allowed(deciders, by):
-                    versions = {c.id: graph.get(c.id).version for c in cs.changes if graph.get(c.id)}
-                    waiting.append(Waiting(cs, deciders, _problems(graph, cs), versions))
+                    objects = {c.id: graph.get(c.id) for c in cs.changes if graph.get(c.id)}
+                    waiting.append(Waiting(cs, deciders, _problems(graph, cs), objects))
             return waiting
 
     def show(self, id):

@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 STATUSES = ("draft", "reviewed", "certified")
 OPS = ("create", "set", "retire")
 VIAS = ("ui", "mcp", "cli", "harvest")
+FIXED = ("id", "kind", "from", "to")  # part of what an object is, not fields
+KEPT = ("version", "retired")
 RESERVED = ("type:", "person:", "agent:", "cs:")
 
 ID = re.compile(r"[^\s:]+:\S+")
@@ -207,6 +209,10 @@ def _field_problems(where, fields):
     for name, value in fields.items():
         if not isinstance(name, str) or not FIELD_NAME.fullmatch(name):
             problems.append(f"{name!r} is not a field name; use text without spaces")
+        if name in FIXED:
+            problems.append(f"{where} {name}: an object's {name} is fixed when it is created")
+        if name in KEPT:
+            problems.append(f"{where} {name}: this is kept by the door, not set by a writer")
         problem = _value_problem(value)
         if problem:
             problems.append(f"{where} {name}: {problem}")

@@ -235,3 +235,44 @@ def test_everything_survives_reopening(door):
     again = Door(door.path)
     assert again.show("m:1") == door.show("m:1")
     assert again.accept(held, BO).event == "applied"
+
+
+def test_a_waiting_certification_can_still_be_declined_after_the_owner_leaves(door):
+    door.submit(submission(create("m:2", owner=BO)), ANA)
+    held = door.submit(submission(edit("m:2", 1, {"status": "certified"}, {"status": "draft"})), BOT).change_set
+    door.submit(submission(edit("m:2", 1, {"owner": None}, {"owner": BO})), BO)
+    assert [(w.change_set.id, w.deciders) for w in door.queue(by=CY)] == [(held, None)]
+    assert "version 2" in refused(door.accept, held, CY)
+    assert door.decline(held, CY, "nobody owns it").event == "rejected"
+
+
+def test_a_failed_commit_does_not_leave_the_file_locked(door):
+    door.store.db.execute("PRAGMA busy_timeout = 50")
+    reader = sqlite3.connect(door.path, isolation_level=None)
+    reader.execute("BEGIN")
+    reader.execute("SELECT * FROM log").fetchall()
+    before = dump(door)
+    with pytest.raises(sqlite3.OperationalError):
+        door.submit(submission(create("m:2")), ANA)
+    reader.execute("ROLLBACK")
+    assert dump(door) == before
+    assert door.submit(submission(create("m:2")), ANA).event == "applied"
+
+
+def test_the_owner_decides_a_held_change_to_a_link(door):
+    door.submit(submission(create("m:2", owner=CY), link("l:2", "m:2", "type:hub")), ANA)
+    held = door.submit(submission(retire("l:2", 1)), BOT, wait=True)
+    assert held.deciders == {CY}
+
+
+def test_rebuild_removes_what_the_log_does_not_know_and_restores_what_is_missing(door):
+    with sqlite3.connect(door.path) as db:
+        db.execute("UPDATE object SET id = 'm:ghost' WHERE id = 'm:1'")
+    assert door.rebuild() == ["m:1", "m:ghost"]
+    assert door.show("m:ghost") is None and door.show("m:1").object.version == 2
+
+
+def test_changes_are_read_back_in_the_order_they_were_written(door):
+    ids = [f"z:{n}" for n in (3, 1, 2)]
+    held = door.submit(submission(*map(create, ids)), ANA, wait=True).change_set
+    assert [change.id for change in door.store.change_set(held).changes] == ids

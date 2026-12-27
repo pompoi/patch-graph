@@ -69,10 +69,11 @@ class Store:
         self.db.execute(begin)
         try:
             yield
+            self.db.execute("COMMIT")
         except BaseException:
-            self.db.execute("ROLLBACK")
+            if self.db.in_transaction:
+                self.db.execute("ROLLBACK")
             raise
-        self.db.execute("COMMIT")
 
     def write(self):
         """Everything inside happens or nothing does, and one writer at a time."""

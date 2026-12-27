@@ -50,7 +50,7 @@ def _yeses(graph, cs):
             continue
         if before.status == "certified":
             found.append((before.owner, f"{id} is certified and owned by {before.owner}"))
-        elif id in certifies:
+        elif id in certifies and before.owner:  # with no owner, `check` refuses it
             found.append((before.owner, f"only its owner, {before.owner}, can certify {id}"))
     return found
 
